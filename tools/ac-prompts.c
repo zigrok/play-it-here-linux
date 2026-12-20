@@ -157,7 +157,11 @@ static void help_art(uint32_t *pixels, int use_deck, int stride) {
 // The game keeps the Help atlas across menu visits. Keep a copy of only its
 // original panel and refresh that rectangle on the immediate rendering thread.
 typedef int(WINAPI *ActivePad)(void);
-static ActivePad input_slot;
+static ActivePad input_slot, display_row;
+static ID3D11Texture2D *config_atlas;
+static int last_row = -1;
+static const uint32_t *footer;
+enum { ROW_WIDTH = 1070, ROW_HEIGHT = 48 };
 static ID3D11DeviceContext4Vtbl ctx_methods, *ctx_original;
 static ID3D11Texture2D *atlas;
 static uint32_t *keyboard;
@@ -195,8 +199,9 @@ static void remember_panel(ID3D11Texture2D *texture, const uint32_t *pixels, int
 static void WINAPI bind_views(ID3D11DeviceContext4 *ctx, UINT start, UINT count,
                               ID3D11ShaderResourceView *const *views) {
     DWORD now = GetTickCount();
-    if (views && now - checked >= 100 && TryAcquireSRWLockExclusive(&panel_lock)) {
-        for (UINT i = 0; atlas && i < count; i++) {
+    if (views && now - checked >= (config_atlas ? 32 : 100) &&
+        TryAcquireSRWLockExclusive(&panel_lock)) {
+        for (UINT i = 0; (atlas || config_atlas) && i < count; i++) {
             if (!views[i])
                 continue;
             ID3D11Resource *res = NULL;
@@ -204,7 +209,23 @@ static void WINAPI bind_views(ID3D11DeviceContext4 *ctx, UINT start, UINT count,
             if (!res)
                 continue;
             BOOL is_panel = res == (ID3D11Resource *)atlas;
+            BOOL is_config = res == (ID3D11Resource *)config_atlas;
             ID3D11Resource_Release(res);
+            if (is_config) {
+                checked = now;
+                int row = display_row();
+                if (row >= 0 && row < 7) {
+                    int variant = row + (current_style() + 1) * 7;
+                    if (variant != last_row) {
+                        D3D11_BOX box = {2624, 1573, 0, 2624 + ROW_WIDTH, 1573 + ROW_HEIGHT, 1};
+                        ctx_original->UpdateSubresource(
+                            ctx, (ID3D11Resource *)config_atlas, 0, &box,
+                            footer + variant * ROW_WIDTH * ROW_HEIGHT, ROW_WIDTH * 4, 0);
+                        last_row = variant;
+                    }
+                }
+                break;
+            }
             if (!is_panel)
                 continue;
             checked = now;
@@ -240,7 +261,7 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
     uint32_t *copy = NULL;
     D3D11_SUBRESOURCE_DATA changed;
     int use_deck = deck;
-    BOOL is_help = FALSE;
+    BOOL is_help = FALSE, is_config = FALSE;
     if (out && desc && desc->Width == SIDE && desc->Height == SIDE &&
         desc->Format == DXGI_FORMAT_B8G8R8A8_UNORM && desc->ArraySize == 1 &&
         desc->MipLevels == 1 && data && data->pSysMem && data->SysMemPitch == SIDE * 4) {
@@ -249,6 +270,7 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
                 continue;
             if (!copy) {
                 is_help = input_slot && i == 0 && matches(data->pSysMem, &prompts[1]);
+                is_config = display_row && footer && i == 3 && matches(data->pSysMem, &prompts[8]);
                 use_deck = current_style();
                 if (use_deck < 0)
                     break;
@@ -270,6 +292,15 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
     HRESULT hr = original->CreateTexture2D(device, desc, copy ? &changed : data, out);
     if (is_help && SUCCEEDED(hr) && *out && desc->Usage == D3D11_USAGE_DEFAULT && ctx_original)
         remember_panel(*out, data->pSysMem, use_deck);
+    if (is_config && SUCCEEDED(hr) && *out && desc->Usage == D3D11_USAGE_DEFAULT && ctx_original) {
+        AcquireSRWLockExclusive(&panel_lock);
+        ID3D11Texture2D_AddRef(*out);
+        if (config_atlas)
+            ID3D11Texture2D_Release(config_atlas);
+        config_atlas = *out;
+        last_row = -1;
+        ReleaseSRWLockExclusive(&panel_lock);
+    }
     free(copy);
     return hr;
 }
@@ -311,6 +342,14 @@ HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
             HMODULE pad = GetModuleHandleW(L"xinput1_4.dll");
             if (pad)
                 input_slot = (ActivePad)GetProcAddress(pad, "ACActivePad");
+            if (input_slot && getenv("AC_DIRECT")) {
+                HMODULE self = (HMODULE)&__ImageBase;
+                HRSRC res = FindResourceW(self, MAKEINTRESOURCEW(103), MAKEINTRESOURCEW(10));
+                if (res && SizeofResource(self, res) == ROW_WIDTH * ROW_HEIGHT * 21 * 4) {
+                    footer = LockResource(LoadResource(self, res));
+                    display_row = (ActivePad)GetProcAddress(pad, "ACDisplay");
+                }
+            }
             if (input_slot) {
                 ID3D11DeviceContext *base = NULL;
                 ID3D11Device5_GetImmediateContext(v5, &base);

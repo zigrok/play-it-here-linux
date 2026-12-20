@@ -21,39 +21,62 @@ def rect(x,y,w,h,r,fill,stroke="none",sw=2):
 def controls(deck):
     # Housing, grips, stick wells, shoulder buttons and central controls.
     if deck:
-        body = rect(506,258,908,356,82,"url(#shell)","#8c9298",4)
-        body += rect(655,270,610,331,17,"#111418","#494e52",3)
-        body += rect(676,289,568,292,6,"url(#screen)")
+        body = rect(504,265,912,357,82,"#101214")
+        body += rect(506,258,908,356,82,"url(#shell)","#858b91",3)
+        for transform in ("", "translate(1920 0) scale(-1 1)"):
+            body += f'<g transform="{transform}"><path d="M654 259H588Q507 259 507 341V531Q507 613 589 613H654Z" fill="url(#grip)"/></g>'
+        body += rect(655,264,610,343,14,"#090a0c","#60666b",2)
+        body += rect(701,274,518,324,4,"url(#screen)")
+        body += '<path d="M701 274H1100L820 598H701Z" opacity=".04" fill="white"/>'
         for x in (547,1279):
-            body += rect(x,436,94,94,16,"#1b1d20","#686d70",2)
-            for k in range(4):
-                body += rect(x+19+15*k,553,7,30,3,"#141617")
-        body += text(960,425,"STEAM DECK",49) + text(960,473,"CONTROLLER GUIDE",23,"#ff9b26")
+            body += rect(x,436,94,94,15,"#121416","#777e85",2)
+            body += rect(x+3,440,88,88,12,"url(#pad)")
+            for k in range(5):
+                body += rect(x+20+13*k,546,6,23,3,"#0a0c0e","#494e52",1)
+            body += rect(x+12,577,70,23,11,"#121416","#60666b",1)
+        body += text(594,594,"STEAM",14)+text(1326,595,"• • •",18)
+        body += circle(960,362,33,"none","#ff9b26",7)+circle(960,362,19,"#ff9b26","none")
+        body += text(960,467,"STEAM DECK",49)+text(960,511,"CONTROLLER GUIDE",23,"#ff9b26")
         sticks=[(623,350),(1297,350)]
         dpad=(550,352)
         face=(1370,352)
         view,menu=561,1359
         top=285
     else:
-        body = ('<path fill="url(#shell)" stroke="#92979d" stroke-width="4" '
-                'd="M790 225Q730 213 697 295C652 405 617 581 658 616Q702 657 752 588'
-                'L821 496 Q960 475 1099 496L1168 588Q1218 657 1262 616C1303 581 1268 405 1223 295'
-                'Q1190 213 1130 225Q960 241 790 225Z"/>')
-        body += circle(960,293,34,"#0e1012")
-        body += '<path d="M942 275Q964 286 981 312M978 275Q956 286 939 312" stroke="white" stroke-width="7" fill="none"/>'
+        body = ('<path fill="url(#shell)" stroke="#81878d" stroke-width="3" '
+                'd="M786 225C714 225 692 287 673 348C641 443 611 591 658 621'
+                'C713 657 752 519 815 494Q960 477 1105 494C1168 519 1207 657 1262 621'
+                'C1309 591 1279 443 1247 348C1228 287 1206 225 1134 225Q960 216 786 225Z"/>')
+        for transform in ("", "translate(1920 0) scale(-1 1)"):
+            body += f'<g transform="{transform}"><path d="M673 351C641 445 613 590 659 620C707 651 747 531 801 501Q733 482 673 351Z" fill="url(#grip)"/></g>'
+        body += '<path d="M821 224Q878 228 917 277Q960 340 1003 277Q1042 228 1099 224" fill="#181b20" stroke="#686d73" stroke-width="2"/>'
+        body += circle(960,270,32,"#111317")+circle(960,270,24,"#edf4ff","none")
+        body += '<path d="M940 253Q966 261 980 289M980 253Q954 261 940 289" stroke="#1b1e22" stroke-width="6" fill="none"/>'
+        body += rect(936,392,48,27,13,"#17191c","#777d83")
+        body += text(960,413,"↑",23)
         sticks=[(772,335),(1058,431)]
         dpad=(862,433)
         face=(1148,333)
         view,menu=902,1018
         top=345
     for x,y in sticks:
-        body += circle(x,y,40,"#111417","#686e74")+circle(x,y,31,"#222629","#111",6)+circle(x,y,26,"#303337","#54595c",2)
+        scale = .94 if deck else 1.22
+        body += f'<g transform="translate({x} {y}) scale({scale})">'
+        body += circle(0,0,41,"#0d1014","#757c83",2)+circle(0,0,35,"#0a0b0e","#32373e",3)
+        body += circle(0,-3,30,"url(#pad)","#121519",2)+circle(0,-3,26,"none","#787f86",3).replace("<circle",'<circle stroke-dasharray="2 2"')
+        body += circle(0,-3,21,"url(#cup)","#16191d",2)+"</g>"
     x,y=dpad
-    body+=f'<path transform="translate({x},{y})" d="M-11-32H11V-11H32V11H11V32H-11V11H-32V-11H-11Z" stroke="#868b90" stroke-width="3" stroke-linejoin="round" fill="#111316"/>'
+    body += f'<g transform="translate({x} {y}) scale({1 if deck else 1.22})">'
+    if not deck:
+        body += circle(0,0,41,"#0d0f11","#6a7078",2)+circle(0,0,35,"url(#cup)","#41464a",2)
+    body += '<path d="M-11-32H11V-11H32V11H11V32H-11V11H-32V-11H-11Z" stroke="#101216" stroke-width="4" stroke-linejoin="round" fill="url(#cup)"/>'
+    for angle in range(0,360,90):
+        body += f'<path transform="rotate({angle})" d="M-5-19L0-25L5-19Z" fill="#959da4"/>'
+    body += "</g>"
     x,y=face
     r=25 if deck else 43
     for dx,dy,letter,color in [(0,-r,"Y","#ffd053"),(r,0,"B","#ff7473"),(0,r,"A","#63ee98"),(-r,0,"X","#66cfff")]:
-        body+=circle(x+dx,y+dy,16 if deck else 21,"#0d1013","#676d72",2)
+        body+=circle(x+dx,y+dy,16 if deck else 23,"url(#key)","#676d72",2)
         body+=text(x+dx,y+dy+8,letter,22 if deck else 27,color)
     for x in (view,menu):
         body+=rect(x-20,top-13,40,26,12,"#121416","#73787c")
@@ -83,7 +106,11 @@ def controls(deck):
 def artwork(deck):
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" font-family="Noto Sans">
     <defs>
-    <linearGradient id="shell" x2="0%" y2="100%"><stop stop-color="#555b62"/><stop offset="1" stop-color="#202429"/></linearGradient>
+    <linearGradient id="shell" x2="0%" y2="100%"><stop stop-color="#797f86"/><stop offset=".06" stop-color="#494f56"/><stop offset=".72" stop-color="#30353b"/><stop offset="1" stop-color="#191c22"/></linearGradient>
+    <linearGradient id="grip"><stop stop-color="#17191e"/><stop offset=".13" stop-color="#424850"/><stop offset=".72" stop-color="#2e333a"/><stop offset="1" stop-color="#22262c"/></linearGradient>
+    <linearGradient id="pad" x2="20%" y2="100%"><stop stop-color="#535960"/><stop offset="1" stop-color="#23262b"/></linearGradient>
+    <linearGradient id="cup" x2="0%" y2="100%"><stop stop-color="#16191e"/><stop offset="1" stop-color="#44494f"/></linearGradient>
+    <radialGradient id="key" cx=".43" cy=".24" r=".72"><stop stop-color="#495058"/><stop offset=".55" stop-color="#181b20"/><stop offset="1" stop-color="#08090b"/></radialGradient>
     <linearGradient id="screen" x2="90%" y2="100%"><stop stop-color="#26353f"/><stop offset=".8" stop-color="#101214"/></linearGradient>
     </defs><rect width="1920" height="1012" fill="#202123"/>
     <path d="M0 0H1920V114H1710L1648 52H272L210 114H0Z" fill="#2e3134"/>
@@ -130,3 +157,43 @@ for name in ("deck","xbox"):
     with (OUT/f"{name}.runs").open("wb") as out:
         for color, group in itertools.groupby(memoryview(data).cast("I")):
             out.write(struct.pack("<II",sum(1 for _ in group),color))
+
+# Config footer atlas. The left and right limits leave the game's slanted
+# border intact. Each keyboard, Xbox and Deck row has seven states.
+def footer(style, state):
+    kb = style == 0
+    arrow = "F6" if kb else "‹  ›"
+    ok, cancel = ("F7","F8") if kb else ("A", "B")
+    if state == 0:
+        names = [("↑↓","Select"), (("Q E", "LB RB", "L1 R1")[style],"Page"),
+                 ("F2" if kb else "Y","Reset"), ("A","OK"), ("X" if kb else "B","Back"),
+                 ("F5" if kb else "View","Display")]
+        offsets = [7, 184, 387, 548, 667, 823]
+    elif state <= 4:
+        choice = ("Fullscreen", "Window  1024 × 576", "Window  1280 × 720", "Window  1920 × 1080")[state-1]
+        names = [("DISPLAY",""), (arrow,choice), (ok,"Save"), (cancel,"Cancel")]
+        offsets = [9, 191, 685, 854]
+    else:
+        msg = "Saved    /    Takes effect next launch" if state==5 else "Unable to save display settings"
+        return rect(0,0,1070,48,8,"#192128")+text(535,34,msg,29,"#66e4be" if state==5 else "#ff966d")
+    parts = [rect(0,0,1070,48,8,"#191d22")]
+    for x,(label,desc) in zip(offsets,names):
+        accent = label=="DISPLAY" or desc=="Display"
+        width = max(38,len(label)*17+17)
+        if label in ("A","B","Y") and not kb:
+            parts += [circle(x+19,24,18,{"A":"#62e995","B":"#ff7777","Y":"#ffd35b"}[label],"none"),
+                      text(x+19,33,label,25,"#13171c")]
+        else:
+            parts += [rect(x,6,width,36,8,"#ff9b26" if accent else "#e0e6ec"),
+                      text(x+width/2,32,label,23,"#11151a")]
+        parts.append(text(x+width+10,34,desc,28,"#ffb24f" if accent else "#ffffff","start",600))
+    return "".join(parts)
+
+rows = [footer(s,r) for s in range(3) for r in range(7)]
+svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1070" height="1008" font-family="Noto Sans">'
+svg += "".join(f'<g transform="translate(0 {i*48})">{row}</g>' for i,row in enumerate(rows))+"</svg>"
+png = subprocess.check_output(["rsvg-convert"],input=svg.encode())
+(OUT/"display.png").write_bytes(png)
+data = subprocess.check_output(["ffmpeg","-loglevel","error","-i","-","-pix_fmt","bgra","-f","rawvideo","-"],input=png)
+assert len(data) == 1070 * 48 * 21 * 4
+(OUT/"display.bgra").write_bytes(data)

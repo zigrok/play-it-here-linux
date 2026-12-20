@@ -7,7 +7,7 @@
 | Install path | `~/.local/share/Steam/steamapps/common/AC` |
 | Build ID tested | `12151712` |
 | `game.exe` SHA-256 | `df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef` |
-| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only`, `controller-prompts`, `controller-help` |
+| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only`, `controller-prompts`, `controller-help`, `direct-launch` |
 | Runtime | Proton Experimental preferred, Proton 11.0 supported as fallback |
 
 ## Symptom
@@ -140,10 +140,34 @@ rectangles) for Tips. The new shortcuts use View first, then a second button.
 
 The game controls when each action is available. No quick-save macro is
 assigned. On Proton, changing display modes during play can hang the game.
-Prefer the launcher display setting, especially with unsaved progress.
+Prefer the launcher or Config display setting, especially with unsaved progress.
 Steam screenshots require the overlay. The original Help diagram and its
 legal screen remain available. Full revert removes all recorded fixes for
 this app, including the default profile if installed.
+
+## Direct launch and display settings
+
+Close the game and launcher. Install the default audio/movie fix separately.
+This option includes controller Help and needs Python 3 in Steam's environment.
+
+```bash
+./bin/steampatch fix 2291020 --variant direct-launch --restart-steam
+```
+
+Steam starts the game directly. In English Config, press **View** (overlapping
+rectangles) to open Display in the footer. Use D-pad left/right to choose
+fullscreen or a window at 1024×576, 1280×720 or 1920×1080. A saves and B
+cancels. On keyboard, use F5 to open, F6 to cycle, F7 to save and F8 to cancel.
+**Restart the game to apply.** This avoids switching modes during play.
+
+The wrapper reads the launcher's saved display setting on first use and
+defaults to fullscreen if unavailable. Saving writes `ac-display.txt` beside
+`game.exe`. This local preference survives revert. Remove it to resume using
+the launcher preference. To access the original launcher, including gamepad
+assignments, prepend `AC_LAUNCHER=1 ` to the existing Steam launch options.
+Remove that prefix to resume direct launch. Disabling prompts also hides
+Display. If moving the game to a different library, update the absolute
+path to `ac-launch.py` in launch options.
 
 ## What the default variant installs
 

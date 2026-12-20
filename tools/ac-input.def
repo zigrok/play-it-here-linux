@@ -3,3 +3,4 @@ EXPORTS
     XInputGetState=XInputGetState@8 @2
     XInputSetState=XInputSetState@8 @3
     ACActivePad=ACActivePad@0
+    ACDisplay=ACDisplay@0

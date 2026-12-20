@@ -100,6 +100,9 @@ steampatch fix 2291020 --variant controller-prompts
 
 # Or include the interactive Help diagram and View shortcuts
 steampatch fix 2291020 --variant controller-help --restart-steam
+
+# Or include all controller features and skip the launcher (Config → View or F5)
+steampatch fix 2291020 --variant direct-launch --restart-steam
 ```
 
 ## Commands

@@ -77,3 +77,10 @@ navigation, and a device swap. Confirm that nothing is written to a save slot.
 The original upload is used if allocation fails. Each keycap has its own
 position and fingerprint. Check the English Config, Help, legal, Tips, Load,
 Save and Auto Load screens after changes. Keep other D3D11 proxies separate.
+
+For direct-launch, resource 103 contains the Config footer rows in
+display.bgra. Inspect display.png along with the two Help panels. The
+wrapper supplies AC_DIRECT with the current preset index. Only when the
+English Config atlas is bound does the graphics proxy poll ACDisplay for
+the selected row. Test both View and F5, save and cancel, then check the
+window size after restarting. Keep LAUNCH_SHA256 in sync with ac-launch.py.

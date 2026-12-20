@@ -18,6 +18,8 @@ the audio and media pieces are installed here.
 from __future__ import annotations
 
 import os
+import shlex
+import re
 from pathlib import Path
 from typing import List
 
@@ -83,8 +85,11 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-INPUT_SHA256 = "e755da856cef3e42c503f5dab101b1dcd83cb82fa6c4d5da703c0068c960ee91"
-PROMPTS_SHA256 = "7be04b802a5e6a31cadabd44f1a2ce755d6927efbe3414cec9d0078f98088c64"
+INPUT_SHA256 = "239d51b132a203416be90864f48ee211b3647e8fefed2fa42a24178e76bd032f"
+PROMPTS_SHA256 = "6e8597ffe9ef202a3fdde1f6e9718be5eb0a90a6555cdb1521188e015e08dade"
+LAUNCH_SHA256 = "0f713354d8f1fc9bc08f66624a8963ac458c15da58249200d3e9acc2c9aa4448"
+OLD_INPUT_SHA256 = "e755da856cef3e42c503f5dab101b1dcd83cb82fa6c4d5da703c0068c960ee91"
+HELP_SHA256 = "7be04b802a5e6a31cadabd44f1a2ce755d6927efbe3414cec9d0078f98088c64"
 SMOOTH_SHA256 = "2b74b43aaf71f378f885e7cec7523aaf443b3414c016acc8ee75da5a7a13c1f0"
 LEGACY_PROMPTS_SHA256 = "d82434abdf298870d2bae8491f7a4f0fed3982dd7e891ce95319e79528a478f4"
 GAME_SHA256 = "df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef"
@@ -112,7 +117,7 @@ class _ControllerPrompts(InstallFile):
         target = root / self.relative_path
         if target.is_symlink():
             return CheckResult("blocked", "Refusing to replace a linked D3D11 override")
-        if target.is_file() and sha256_file(str(target)) in (LEGACY_PROMPTS_SHA256, SMOOTH_SHA256):
+        if target.is_file() and sha256_file(str(target)) in (LEGACY_PROMPTS_SHA256, SMOOTH_SHA256, HELP_SHA256):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid controller prompt update")
             result = CheckResult("ready", "would upgrade the original controller prompt DLL")
@@ -140,7 +145,13 @@ class _ControllerInput(InstallFile):
                 path.is_symlink() or path.name != self.relative_path or not path.is_file()
             ):
                 return CheckResult("blocked", "Existing XInput override needs manual review")
-        result = super().check(ctx)
+        target = root / self.relative_path
+        if target.is_file() and sha256_file(str(target)) == OLD_INPUT_SHA256:
+            if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
+                return CheckResult("blocked", "Missing or invalid XInput update")
+            result = CheckResult("ready", "would upgrade the controller shortcut DLL")
+        else:
+            result = super().check(ctx)
         if result.status == "ready" and ctx.steam.game_running(ctx.game):
             return CheckResult("blocked", "Close the game and launcher before installing shortcuts")
         return result
@@ -189,6 +200,38 @@ class _GameOverrides(SetLaunchEnvironment):
         return merged
 
 
+class _DirectLaunch(_GameOverrides):
+    def __init__(self):
+        super().__init__("WINEDLLOVERRIDES", "xinput1_4=n,b",
+                         title="Skip the desktop launcher and enable Config display options")
+
+    def check(self, ctx):
+        script = Path(ctx.game.install_path) / "ac-launch.py"
+        if script.is_symlink() or not re.fullmatch(r"[\w /.+()-]+", str(script)):
+            return CheckResult("blocked", "Unsupported launch script path")
+        self.wrapper = f"python3 -I {shlex.quote(str(script))} %command%"
+        if ctx.steam.localconfig_path is None:
+            return super().check(ctx)
+        current = ctx.steam.launch_options_for(ctx.game.appid)
+        merged = self._combine(current)
+        if merged is None:
+            return CheckResult("blocked", "Review custom launch options before enabling direct launch")
+        if merged == current:
+            return CheckResult("applied", "Direct launch already enabled")
+        return CheckResult("ready", "Would enable direct launch and preserve existing DLL overrides")
+
+    def _combine(self, current):
+        merged = super()._combine(current)
+        if not merged or merged.count("%command%") != 1 or not merged.endswith("%command%"):
+            return None
+        suffix = self.wrapper if merged.endswith(self.wrapper) else "%command%"
+        prefix = merged[:-len(suffix)]
+        # Only insert after simple environment assignments, never inside another command.
+        if not re.fullmatch(r'(?:[A-Za-z_]\w*=(?:"[\w.,;=/-]+"|[\w.,=/-]+) +)*', prefix):
+            return None
+        return prefix + self.wrapper
+
+
 def _dll_overrides(value: str) -> SetLaunchEnvironment:
     return _GameOverrides(
         "WINEDLLOVERRIDES",
@@ -210,6 +253,12 @@ register(
         version=1,
         default_variant="default",
         variants={
+            "direct-launch": lambda: [
+                _ControllerPrompts(), _ControllerInput(),
+                InstallFile("ac-launch.py", sha256=LAUNCH_SHA256,
+                            source_path=str(ASSET_DIR / "ac-launch.py")),
+                _DirectLaunch(),
+            ],
             "controller-help": lambda: [
                 _ControllerPrompts(), _ControllerInput(), _dll_overrides("xinput1_4=n,b"),
             ],

@@ -43,6 +43,95 @@ static BOOL focused(void) {
     return pid == GetCurrentProcessId();
 }
 
+// The graphics proxy signals a visible Config footer. Never take controller
+// navigation outside that menu. Changes are consumed by ac-launch.py on boot.
+static DWORD config_tick, notice_until;
+static int selection = -1, saved = -1, notice;
+static WORD old_keys;
+
+static void save_display(void) {
+    WCHAR file[MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, file, MAX_PATH);
+    if (!n || n >= MAX_PATH - 24)
+        return;
+    WCHAR *name = wcsrchr(file, L'\\');
+    if (!name)
+        return;
+    *++name = 0;
+    WCHAR temp[MAX_PATH];
+    if (!GetTempFileNameW(file, L"acd", 0, temp))
+        return;
+    wcscpy(name, L"ac-display.txt");
+    HANDLE h =
+        CreateFileW(temp, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    char value = '0' + selection;
+    BOOL ok = FALSE;
+    if (h != INVALID_HANDLE_VALUE) {
+        ok = WriteFile(h, &value, 1, &written, NULL) && written == 1 && FlushFileBuffers(h);
+        CloseHandle(h);
+    }
+    if (ok && MoveFileExW(temp, file, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        saved = selection;
+        notice = 5;
+    } else {
+        DeleteFileW(temp);
+        notice = 6;
+    }
+    notice_until = GetTickCount() + 2300;
+    selection = -1;
+}
+
+static void display_action(WORD pressed) {
+    if (selection < 0) {
+        if (pressed & XINPUT_GAMEPAD_BACK) {
+            selection = saved;
+            notice = 0;
+        }
+    } else if (pressed & XINPUT_GAMEPAD_B)
+        selection = -1;
+    else if (pressed & XINPUT_GAMEPAD_A)
+        save_display();
+    else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT)
+        selection = (selection + 1) % 4;
+    else if (pressed & XINPUT_GAMEPAD_DPAD_LEFT)
+        selection = (selection + 3) % 4;
+}
+
+int WINAPI ACDisplay(void) {
+    DWORD now = GetTickCount();
+    AcquireSRWLockExclusive(&lock);
+    if (saved < 0) {
+        const char *v = getenv("AC_DIRECT");
+        if (!v || strlen(v) != 1 || *v < '0' || *v > '3') {
+            ReleaseSRWLockExclusive(&lock);
+            return -1;
+        }
+        saved = *v - '0';
+    }
+    if (now - config_tick > 400) {
+        selection = -1;
+        notice = 0;
+    }
+    config_tick = now;
+    WORD keys = 0;
+    if (focused()) {
+        if (GetAsyncKeyState(VK_F5) & 0x8000)
+            keys |= XINPUT_GAMEPAD_BACK;
+        if (GetAsyncKeyState(VK_F6) & 0x8000)
+            keys |= XINPUT_GAMEPAD_DPAD_RIGHT;
+        if (GetAsyncKeyState(VK_F7) & 0x8000)
+            keys |= XINPUT_GAMEPAD_A;
+        if (GetAsyncKeyState(VK_F8) & 0x8000)
+            keys |= XINPUT_GAMEPAD_B;
+    }
+    display_action(keys & ~old_keys);
+    old_keys = keys;
+    int row = (notice && (LONG)(notice_until - now) > 0) ? notice : selection + 1;
+    ReleaseSRWLockExclusive(&lock);
+    return row;
+}
+
 // Steam's overlay receives hardware F12 before Wine. Use the game's
 // Steamworks screenshot interface when available.
 static BOOL screenshot(void) {
@@ -77,6 +166,16 @@ static void translate(Pad *p, XINPUT_STATE *state, DWORD now) {
     WORD view = XINPUT_GAMEPAD_BACK;
     WORD pressed = raw & ~p->previous;
     WORD other = raw & ~view;
+    if (saved >= 0 && now - config_tick < 350 && (selection >= 0 || (raw & view))) {
+        display_action(pressed);
+        p->chord = TRUE;
+        p->tap_until = 0;
+        p->swallowed |= raw;
+        memset(&state->Gamepad, 0, sizeof state->Gamepad);
+        p->previous = raw;
+        p->key = 0;
+        goto output;
+    }
     if (pressed & view) {
         p->chord = FALSE;
         p->tap_until = 0;
@@ -130,6 +229,7 @@ static void translate(Pad *p, XINPUT_STATE *state, DWORD now) {
         state->Gamepad.wButtons |= view;
     else
         p->tap_until = 0;
+output:
     // View taps are generated after release, so report changes to the
     // translated output even if the physical packet counter did not change.
     if (memcmp(&state->Gamepad, &p->output, sizeof p->output)) {

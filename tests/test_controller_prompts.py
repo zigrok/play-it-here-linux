@@ -78,3 +78,38 @@ class ControllerPromptTests(unittest.TestCase):
             overrides._merged('WINEDLLOVERRIDES="xinput1_4=b" %command%')
         (self.root / "XInput1_4.dll").write_bytes(b"other")
         self.assertEqual(action.check(self.ctx).status, "blocked")
+
+    def test_direct_launch_options(self):
+        _, _, script, launch = self.profile.actions("direct-launch")
+        self.assertEqual(script.check(self.ctx).status, "ready")
+        original = 'WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b" %command%'
+        self.ctx.steam.launch_options_for.return_value = original
+        self.assertEqual(launch.check(self.ctx).status, "ready")
+        value = launch._merged(original)
+        self.assertIn('mfreadwrite=n,b;xinput1_4=n,b" python3 -I ', value)
+        self.assertEqual(launch._merged(value), value)
+        for custom in ("gamemoderun %command%", "%command% -custom", "%command% %command%"):
+            self.assertIsNone(launch._combine(custom))
+
+    def test_display_presets_and_launcher_fallback(self):
+        import runpy
+        import struct
+        wrapper = runpy.run_path(str(ac.ASSET_DIR / "ac-launch.py"))
+        game = self.root / "steamapps/common/AC"
+        game.mkdir(parents=True)
+        (game / "game.exe").touch()
+        config = game.parents[1] / ("compatdata/2291020/pfx/drive_c/users/steamuser/"
+                                    "Documents/My Games/mages_steam/ANONYMOUS;CODE/config.dat")
+        config.parent.mkdir(parents=True)
+        config.write_bytes(struct.pack("<44xIII52x", 1280, 720, 0))
+        self.assertEqual(wrapper["preset"](game), 2)
+        argv = ["proton", "run", str(game / "MAGESgamelauncher.exe"), "-test"]
+        with patch.dict(os.environ, AC_LAUNCHER="0"):
+            for i, size in enumerate(["1920,1080", "1024,576", "1280,720", "1920,1080"]):
+                (game / "ac-display.txt").write_text(str(i))
+                self.assertEqual(wrapper["command"](argv), [
+                    "proton", "run", str(game / "game.exe"), "--window-size=" + size,
+                    "--fullscreen=" + str(int(i == 0)), "-test"])
+                self.assertEqual(os.environ["AC_DIRECT"], str(i))
+            os.environ["AC_LAUNCHER"] = "1"
+            self.assertEqual(wrapper["command"](argv), argv)
