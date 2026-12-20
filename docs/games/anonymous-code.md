@@ -7,7 +7,7 @@
 | Install path | `~/.local/share/Steam/steamapps/common/AC` |
 | Build ID tested | `12151712` |
 | `game.exe` SHA-256 | `df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef` |
-| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only` |
+| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only`, `controller-prompts` |
 | Runtime | Proton Experimental preferred, Proton 11.0 supported as fallback |
 
 ## Symptom
@@ -73,7 +73,32 @@ steampatch fix 2291020 --variant audio-only
 steampatch fix 2291020 --variant video-only
 ```
 
-## What is installed
+## Optional Xbox and Steam Deck prompts
+
+Close the game and launcher. Run this separately from the audio and movie fix.
+Steam can stay open.
+
+```bash
+./bin/steampatch fix 2291020 --variant controller-prompts
+```
+
+This adds only `AC/d3d11.dll` for the tested Windows build under Proton with
+DXVK. Existing graphics mods using that filename block installation. The
+proxy draws a D-pad, A/B/Y buttons, shoulder buttons and right-stick hints
+over recognized keycaps in English menu footers. It covers Config, Tips,
+Save, Load, Auto Load, Help and legal information. The Help keyboard diagram,
+other artwork and control bindings stay intact.
+
+The default uses L1/R1 when Proton sets `SteamDeck=1` and LB/RB elsewhere.
+It does not track controller swaps or remaps. For an Xbox controller on a
+Deck, prepend `AC_PROMPTS=xbox ` to your existing Steam launch options.
+Use `AC_PROMPTS=deck ` for Deck labels or `AC_PROMPTS=off ` for original
+keyboard hints. Restart the game. Keep the existing DLL overrides and
+`%command%` intact. To unload only this graphics proxy, close the game and
+move the steampatch-installed `d3d11.dll` out of AC. The regular revert
+command restores **all** recorded changes for this game.
+
+## What the default variant installs
 
 * `AC/XAudio2_9.dll` — Microsoft XAudio2 Redist 1.2.13, x86
   (`sha256 df093aaa…`).

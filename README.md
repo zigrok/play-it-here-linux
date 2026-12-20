@@ -94,6 +94,9 @@ For ANONYMOUS;CODE (app `2291020`), the profile installs two pinned DLLs beside
 ```bash
 steampatch fix 2291020 --dry-run
 steampatch fix 2291020 --restart-steam
+
+# Optional English menu prompts for Xbox and Steam Deck (Proton/DXVK)
+steampatch fix 2291020 --variant controller-prompts
 ```
 
 ## Commands

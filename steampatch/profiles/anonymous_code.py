@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 from typing import List
 
-from ..actions import ActionContext, CheckResult, InstallFile, SetCompatTool, SetLaunchEnvironment
+from ..actions import ActionContext, CheckResult, InstallFile, SetCompatTool, SetLaunchEnvironment, sha256_file
 from ..steam import SteamGame
 from . import Profile, register
 
@@ -83,6 +83,35 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
+PROMPTS_SHA256 = "d82434abdf298870d2bae8491f7a4f0fed3982dd7e891ce95319e79528a478f4"
+GAME_SHA256 = "df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef"
+
+
+class _ControllerPrompts(InstallFile):
+    # Proton's native d3d11 override already loads game-local DLLs.
+    requires_steam_closed = False
+
+    def __init__(self):
+        super().__init__(
+            "d3d11.dll",
+            sha256=PROMPTS_SHA256,
+            source_path=str(ASSET_DIR / "d3d11.dll"),
+            title="Show Xbox and Steam Deck button prompts in English menus (DXVK)",
+        )
+
+    def check(self, ctx: ActionContext) -> CheckResult:
+        root = Path(ctx.game.install_path)
+        exe = root / "game.exe"
+        if not exe.is_file() or sha256_file(str(exe)) != GAME_SHA256:
+            return CheckResult("blocked", "Controller prompts require game.exe from build 12151712")
+        if any(p.name.lower() == "d3d11.dll" and p.name != self.relative_path for p in root.iterdir()):
+            return CheckResult("blocked", "Another D3D11 override is already installed")
+        result = super().check(ctx)
+        if result.status == "ready" and ctx.steam.game_running(ctx.game):
+            return CheckResult("blocked", "Close the game and its launcher before installing prompts")
+        return result
+
+
 def _dll_overrides(value: str) -> SetLaunchEnvironment:
     return SetLaunchEnvironment(
         "WINEDLLOVERRIDES",
@@ -104,6 +133,7 @@ register(
         version=1,
         default_variant="default",
         variants={
+            "controller-prompts": lambda: [_ControllerPrompts()],
             "default": lambda: [
                 _GameProton(),
                 _xaudio2(),

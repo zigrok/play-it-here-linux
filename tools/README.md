@@ -29,3 +29,22 @@ The shim's game-layout and worker hooks are guarded against the inspected
 guarded optimization/hook paths should be reviewed before being relied on.
 
 See [THIRD_PARTY.md](../THIRD_PARTY.md) for licenses.
+## ANONYMOUS;CODE menu prompts
+
+The optional controller-prompts variant uses a 32-bit D3D11 proxy. Build
+from the repository root with LLVM-MinGW 20261215 (UCRT) on PATH.
+
+```sh
+i686-w64-mingw32-clang -O2 -Wall -Wextra -Werror -shared -s \
+  -Wl,--kill-at,--no-insert-timestamp tools/ac-prompts.c tools/ac-prompts.def \
+  -ldxguid -o steampatch/assets/anonymous-code/d3d11.dll
+sha256sum steampatch/assets/anonymous-code/d3d11.dll
+```
+
+Update PROMPTS_SHA256 if the binary changes. This proxy only exports the
+entry point imported by this game. It loads Proton's system D3D11 and uses
+a private copy of the first unified DXVK device's method table to customize
+CreateTexture2D. A matching upload temporarily needs 64 MiB for a private copy.
+The original upload is used if allocation fails. Each keycap has its own
+position and fingerprint. Check the English Config, Help, legal, Tips, Load,
+Save and Auto Load screens after changes. Keep other D3D11 proxies separate.
