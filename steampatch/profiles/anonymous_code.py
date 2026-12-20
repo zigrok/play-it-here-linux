@@ -1,0 +1,123 @@
+"""ANONYMOUS;CODE (app 2291020).
+
+This is the Linux/Proton port of the guarded fixes from zigrok/play-it-here.
+The macOS project found two independent problems:
+
+* built-in Wine XAudio2 failed on voiced dialogue; Microsoft's x86 XAudio2
+  redistributable installed beside game.exe fixed the voices;
+* Wine's Media Foundation source reader omitted movie display metadata and
+  produced 1920x1080 NV12 samples while the game's converter expected 1088 rows.
+  A game-local mfreadwrite.dll shim supplies the metadata and pads the frames.
+
+On this machine the same game.exe build is installed (build 12151712, sha256
+df373c4d...), so the shim's guarded game-layout hooks also match.  Unlike the
+macOS runtime, Proton already provides DXVK and the Vulkan DXGI path, so only
+the audio and media pieces are installed here.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import List
+
+from ..actions import InstallFile, SetCompatTool, SetLaunchEnvironment
+from ..steam import SteamGame
+from . import Profile, register
+
+ASSET_DIR = Path(__file__).resolve().parents[1] / "assets" / "anonymous-code"
+MEDIA_DLL = ASSET_DIR / "mfreadwrite.dll"
+MEDIA_SHA256 = "40d07c64056df497541ceebd37360ada08a59f9cfd729b3b2b357cd2fd3ac623"
+
+XAUDIO_URL = (
+    "https://api.nuget.org/v3-flatcontainer/microsoft.xaudio2.redist/1.2.13/"
+    "microsoft.xaudio2.redist.1.2.13.nupkg"
+)
+XAUDIO_ARCHIVE_SHA256 = "bc83d03f6b8615742e583317360336905a104bfa4d30a4d05da65fca424840a2"
+XAUDIO_DLL_SHA256 = "df093aaadcb184d58527a83b699beb618714adae9e3174209053be6c7085fc64"
+XAUDIO_MEMBER = "build/native/release/bin/x86/xaudio2_9redist.dll"
+
+
+def _log_paths(game: SteamGame) -> List[str]:
+    candidates = [
+        os.path.expanduser("~/steam-2291020.log"),
+        os.path.join(game.compatdata_path, "gstreamer-1.0"),
+    ]
+    return [path for path in candidates if os.path.exists(path)]
+
+
+def _xaudio2() -> InstallFile:
+    return InstallFile(
+        "XAudio2_9.dll",
+        sha256=XAUDIO_DLL_SHA256,
+        url=XAUDIO_URL,
+        archive_member=XAUDIO_MEMBER,
+        download_sha256=XAUDIO_ARCHIVE_SHA256,
+        title="Install Microsoft XAudio2 Redist 1.2.13 (x86) for voiced dialogue",
+    )
+
+
+def _media_shim() -> InstallFile:
+    return InstallFile(
+        "mfreadwrite.dll",
+        sha256=MEDIA_SHA256,
+        source_path=str(MEDIA_DLL),
+        title="Install the game-local mfreadwrite movie compatibility shim",
+    )
+
+
+def _compat() -> SetCompatTool:
+    return SetCompatTool(
+        "proton_experimental",
+        title="Run ANONYMOUS;CODE through Proton Experimental",
+    )
+
+
+def _dll_overrides(value: str) -> SetLaunchEnvironment:
+    return SetLaunchEnvironment(
+        "WINEDLLOVERRIDES",
+        value,
+        title=f"Enable native DLL overrides: {value}",
+    )
+
+
+register(
+    Profile(
+        appid=2291020,
+        slug="anonymous-code",
+        title="ANONYMOUS;CODE",
+        summary=(
+            "Voiced dialogue needs Microsoft XAudio2; movie playback needs a "
+            "game-local Media Foundation reader shim."
+        ),
+        doc="docs/games/anonymous-code.md",
+        version=1,
+        default_variant="default",
+        variants={
+            "default": lambda: [
+                _compat(),
+                _xaudio2(),
+                _media_shim(),
+                _dll_overrides("xaudio2_9=n,b;mfreadwrite=n,b"),
+            ],
+            "audio-only": lambda: [
+                _compat(),
+                _xaudio2(),
+                _dll_overrides("xaudio2_9=n,b"),
+            ],
+            "video-only": lambda: [
+                _compat(),
+                _media_shim(),
+                _dll_overrides("mfreadwrite=n,b"),
+            ],
+        },
+        notes=[
+            "Only app 2291020 is changed; no other Proton game is affected.",
+            "The two DLLs are added beside game.exe and loaded through Steam launch options.",
+            "Steam updates can replace added game files. Re-run `steampatch fix 2291020` after an update.",
+            "The mfreadwrite shim is specific to the supported game build and refuses unrecognized memory layouts where applicable.",
+            "First apply downloads the Microsoft XAudio2 Redist archive from NuGet and verifies its SHA-256.",
+        ],
+        log_paths=_log_paths,
+    )
+)

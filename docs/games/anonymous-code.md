@@ -1,0 +1,143 @@
+# ANONYMOUS;CODE
+
+| Field | Value |
+| --- | --- |
+| App ID | `2291020` |
+| Steam library | `~/.local/share/Steam` |
+| Install path | `~/.local/share/Steam/steamapps/common/AC` |
+| Build ID tested | `12151712` |
+| `game.exe` SHA-256 | `df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef` |
+| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only` |
+| Runtime | Proton Experimental 11.0-100 (pinned) |
+
+## Symptom
+
+The game starts and plays, but voiced dialogue is silent. Movie playback also
+needs the same Media Foundation workaround that the macOS launcher project
+(`zigrok/play-it-here`) developed for this exact game build.
+
+This is a Windows game under Proton. There is no native Linux build.
+
+## Evidence and upstream work
+
+The macOS project records two separate fixes:
+
+1. **Voices:** loading a save caused a division-by-zero inside built-in Wine
+   XAudio2. Microsoft's game-local x86 XAudio2 Redist 1.2.13, installed beside
+   `game.exe` as `XAudio2_9.dll` with a native override, fixed the reported
+   voice failure.
+2. **Movies:** Wine's Media Foundation source reader omitted
+   `MF_MT_MINIMUM_DISPLAY_APERTURE` and produced 1920x1080 NV12 samples while
+   the game's converter expected 1920x1088 rows. A game-local
+   `mfreadwrite.dll` shim supplies the aperture, pads NV12 frames, moves movies
+   to file-backed streams, and guards the game-specific memory-layout hooks.
+   The macOS project confirmed the opening movie playing with correct A/V.
+
+The Linux installation is the same game build: build `12151712` and
+`game.exe` SHA-256 `df373c4d…`. The shim's guarded layout checks therefore apply.
+The macOS project also used a game-local DXVK 1.10.3 and a Vulkan DXGI backend;
+Linux Proton already provides DXVK and Vulkan, so this profile does not install
+another D3D11 DLL.
+
+## Attempts
+
+| Date | Attempt | Result |
+| --- | --- | --- |
+| 2026-11-02 | Inspect the existing Linux installation | Game runs as a 32-bit Windows build under Proton Experimental 11.0-100; prefix exists at `compatdata/2291020/pfx`. Voices are missing. |
+| 2026-11-02 | Compare with `zigrok/play-it-here` | Same build ID `12151712` and same `game.exe` SHA-256, so the macOS XAudio2 and Media Foundation fixes are applicable. |
+| 2026-11-02 | Install Microsoft XAudio2 Redist 1.2.13 (x86) | `steampatch fix 2291020` downloads the pinned NuGet package, verifies SHA-256, extracts `build/native/release/bin/x86/xaudio2_9redist.dll`, installs it as `AC/XAudio2_9.dll`, and verifies the installed hash. |
+| 2026-11-02 | Install the game-local `mfreadwrite` shim | The pinned 32-bit DLL (`sha256 40d07c64…`) is installed beside `game.exe`; the source used to build it is under `tools/mfreadwrite-proxy.c`. |
+| 2026-11-02 | Enable native DLL overrides | Steam launch options now contain `WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b" %command%`. The launcher process tree inherits it, so `game.exe` loads the game-local DLLs. |
+| 2026-11-02 | Launch through Steam | The MAGES launcher starts under Proton Experimental with the profile applied. **Voices and movie playback still need manual gameplay verification.** |
+
+## Apply
+
+```bash
+steampatch fix 2291020 --dry-run
+steampatch fix 2291020 --restart-steam
+```
+
+`--restart-steam` is required because the profile edits both Steam config and
+the game directory. Steam is stopped before the files are added/changed.
+
+Variants:
+
+```bash
+# Both fixes (default)
+steampatch fix 2291020
+
+# Voices only, if movies already work
+steampatch fix 2291020 --variant audio-only
+
+# Movies only, if voices already work
+steampatch fix 2291020 --variant video-only
+```
+
+## What is installed
+
+* `AC/XAudio2_9.dll` — Microsoft XAudio2 Redist 1.2.13, x86
+  (`sha256 df093aaa…`).
+* `AC/mfreadwrite.dll` — the game-local Media Foundation shim
+  (`sha256 40d07c64…`).
+* `WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b"` in Steam launch options.
+* `CompatToolMapping` for app 2291020 pinned to `proton_experimental`.
+
+No game executable, save, or movie file is modified. The two DLLs are added
+beside `game.exe`; a revert removes them if they did not exist before.
+
+## Revert
+
+```bash
+steampatch revert 2291020 --restart-steam
+```
+
+This removes the two added DLLs and the launch-option override, and restores
+the previous `config/config.vdf`. The original game files and saves are
+untouched.
+
+## Verify
+
+1. Start the game from Steam and load an existing save.
+2. Play several voiced lines. The original failure was a division-by-zero in
+   built-in XAudio2 on save load; the Microsoft DLL is the tested replacement.
+3. Play or skip through a movie. The opening and prologue movies are the
+   originally failing cases. `op_en.mzv` contains its `moov` box near the start;
+   other movies have it at the end, so test more than one.
+4. Save to an **empty** slot and reload. This was an explicit macOS regression
+   check.
+
+If a movie or voice fails, enable a Proton log:
+
+```bash
+# Add PROTON_LOG=1 to launch options alongside the DLL overrides, then:
+ls -l ~/steam-2291020.log
+```
+
+The shim logs reader creation, sample padding, spooling, and dead-space
+warnings to the Proton log. A line like `ac-media: ... padding=0` is healthy;
+`FAIL`/exception lines are not.
+
+## Caveats
+
+* **Steam updates can overwrite the added DLLs.** Re-run `steampatch fix 2291020`
+  after a game update; unknown replaced files block rather than being silently
+  overwritten.
+* **The shim is game-build specific.** Its guarded memory-layout and worker
+  hooks apply to the inspected `game.exe` hash above; on a different build the
+  file-backed reader still works but the guarded optimization refuses to run.
+* **Audio/video are not fully certified.** The macOS project confirmed several
+  voiced lines and the opening movie, not a full playthrough. Treat this as a
+  targeted fix with manual verification.
+* **GStreamer.** This Linux host has GStreamer 1.24.2 installed; Proton's
+  runtime supplies its own media stack. If movies fail with a missing plugin,
+  install the matching GStreamer plugin set for the runtime rather than
+  copying macOS GStreamer binaries.
+* **Save location.** The prefix maps Documents to the host; saves are under
+  `compatdata/2291020/pfx/drive_c/users/steamuser/Documents/My Games/mages_steam/ANONYMOUS;CODE/`.
+
+## Attribution
+
+The Media Foundation shim and the XAudio2/movie findings come from
+[`zigrok/play-it-here`](https://github.com/zigrok/play-it-here) (MIT). See
+[THIRD_PARTY.md](../../THIRD_PARTY.md) for the Microsoft XAudio2 redistributable
+and other components.

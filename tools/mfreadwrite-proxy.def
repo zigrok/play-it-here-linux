@@ -1,0 +1,4 @@
+LIBRARY mfreadwrite
+EXPORTS
+    MFCreateSourceReaderFromURL=ac_reader_url@12
+    MFCreateSourceReaderFromByteStream=ac_reader_stream@12
