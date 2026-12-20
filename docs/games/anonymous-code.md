@@ -154,11 +154,13 @@ This option includes controller Help and needs Python 3 in Steam's environment.
 ./bin/steampatch fix 2291020 --variant direct-launch --restart-steam
 ```
 
-Steam starts the game directly. In English Config, press **View** (overlapping
-rectangles) to open Display in the footer. Use D-pad left/right to choose
-fullscreen or a window at 1024×576, 1280×720 or 1920×1080. A saves and B
-cancels. On keyboard, use F5 to open, F6 to cycle, F7 to save and F8 to cancel.
-**Restart the game to apply.** This avoids switching modes during play.
+Steam starts the game directly. In English Config, Display is the fourth
+tab (monitor icon). Press L1/LB once from Text, or R1/RB once from Voice.
+The shoulder buttons cycle through all four tabs. View also opens Display
+directly. Use the D-pad to highlight fullscreen or a window at 1024×576,
+1280×720 or 1920×1080. A saves the highlighted setting. B returns to the
+underlying tab. On keyboard, use F5 to open, F6 to cycle, F7 to save and F8
+to return. **Restart the game to apply.** This avoids switching modes during play.
 
 The wrapper reads the launcher's saved display setting on first use and
 defaults to fullscreen if unavailable. Saving writes `ac-display.txt` beside

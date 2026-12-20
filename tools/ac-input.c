@@ -48,8 +48,11 @@ static BOOL focused(void) {
 static DWORD config_tick, notice_until;
 static int selection = -1, saved = -1, notice;
 static WORD old_keys;
+static int native_page;
 
 static void save_display(void) {
+    notice = 6;
+    notice_until = GetTickCount() + 2300;
     WCHAR file[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, file, MAX_PATH);
     if (!n || n >= MAX_PATH - 24)
@@ -78,8 +81,6 @@ static void save_display(void) {
         DeleteFileW(temp);
         notice = 6;
     }
-    notice_until = GetTickCount() + 2300;
-    selection = -1;
 }
 
 static void display_action(WORD pressed) {
@@ -92,13 +93,13 @@ static void display_action(WORD pressed) {
         selection = -1;
     else if (pressed & XINPUT_GAMEPAD_A)
         save_display();
-    else if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT)
+    else if (pressed & (XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_DPAD_DOWN))
         selection = (selection + 1) % 4;
-    else if (pressed & XINPUT_GAMEPAD_DPAD_LEFT)
+    else if (pressed & (XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_UP))
         selection = (selection + 3) % 4;
 }
 
-int WINAPI ACDisplay(void) {
+int WINAPI ACConfig(int page) {
     DWORD now = GetTickCount();
     AcquireSRWLockExclusive(&lock);
     if (saved < 0) {
@@ -109,11 +110,12 @@ int WINAPI ACDisplay(void) {
         }
         saved = *v - '0';
     }
-    if (now - config_tick > 400) {
+    if (now - config_tick > 350 || page != native_page) {
         selection = -1;
         notice = 0;
     }
     config_tick = now;
+    native_page = page;
     WORD keys = 0;
     if (focused()) {
         if (GetAsyncKeyState(VK_F5) & 0x8000)
@@ -127,7 +129,8 @@ int WINAPI ACDisplay(void) {
     }
     display_action(keys & ~old_keys);
     old_keys = keys;
-    int row = (notice && (LONG)(notice_until - now) > 0) ? notice : selection + 1;
+    int message = (notice && (LONG)(notice_until - now) > 0) ? notice - 4 : 0;
+    int row = selection < 0 ? 0 : 1 + selection + 4 * saved + 16 * message;
     ReleaseSRWLockExclusive(&lock);
     return row;
 }
@@ -166,15 +169,32 @@ static void translate(Pad *p, XINPUT_STATE *state, DWORD now) {
     WORD view = XINPUT_GAMEPAD_BACK;
     WORD pressed = raw & ~p->previous;
     WORD other = raw & ~view;
-    if (saved >= 0 && now - config_tick < 350 && (selection >= 0 || (raw & view))) {
-        display_action(pressed);
-        p->chord = TRUE;
-        p->tap_until = 0;
-        p->swallowed |= raw;
-        memset(&state->Gamepad, 0, sizeof state->Gamepad);
-        p->previous = raw;
-        p->key = 0;
-        goto output;
+    // The native tabs wrap 1 -> 2 -> 3 -> 1. Pause at either end
+    // for Display. Forward a shoulder only when the game must also turn.
+    if (saved >= 0 && now - config_tick < 200) {
+        WORD left = XINPUT_GAMEPAD_LEFT_SHOULDER;
+        WORD right = XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        WORD step = pressed & (left | right);
+        BOOL open = selection >= 0;
+        BOOL edge = (native_page == 1 && step == left) || (native_page == 3 && step == right);
+        if (open || edge || (pressed & view)) {
+            WORD forward = 0;
+            if (open && step) {
+                selection = -1;
+                if (edge || native_page == 2)
+                    forward = step;
+            } else {
+                display_action(open ? pressed : view);
+            }
+            p->chord = TRUE;
+            p->tap_until = p->exit_start = 0;
+            p->swallowed = raw & ~forward;
+            memset(&state->Gamepad, 0, sizeof state->Gamepad);
+            state->Gamepad.wButtons = forward;
+            p->previous = raw;
+            p->key = 0;
+            goto output;
+        }
     }
     if (pressed & view) {
         p->chord = FALSE;

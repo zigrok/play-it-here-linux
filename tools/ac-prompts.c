@@ -129,39 +129,40 @@ static int hardware_style(int slot) {
 }
 
 extern IMAGE_DOS_HEADER __ImageBase;
-static void help_art(uint32_t *pixels, int use_deck, int stride) {
+static BOOL unpack(uint32_t *pixels, int id, int width, int rows, int stride) {
     HMODULE self = (HMODULE)&__ImageBase;
-    HRSRC resource =
-        FindResourceW(self, MAKEINTRESOURCEW(use_deck ? 101 : 102), MAKEINTRESOURCEW(10));
+    HRSRC resource = FindResourceW(self, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
     if (!resource)
-        return;
+        return FALSE;
     const uint32_t *runs = LockResource(LoadResource(self, resource));
     DWORD count = SizeofResource(self, resource) / 8;
     if (!runs)
-        return;
-    enum { WIDTH = 1920, ROWS = 1012 };
+        return FALSE;
+
     size_t total = 0;
     for (DWORD i = 0; i < count; i++) {
-        if (runs[2 * i] > WIDTH * ROWS - total)
-            return;
+        if (runs[2 * i] > (size_t)width * rows - total)
+            return FALSE;
         total += runs[2 * i];
     }
-    if (total != WIDTH * ROWS)
-        return;
+    if (total != (size_t)width * rows)
+        return FALSE;
     size_t pos = 0;
     for (DWORD i = 0; i < count; i++)
         for (uint32_t n = 0; n < runs[2 * i]; n++, pos++)
-            pixels[(pos / WIDTH) * stride + pos % WIDTH] = runs[2 * i + 1];
+            pixels[(pos / width) * stride + pos % width] = runs[2 * i + 1];
+    return TRUE;
+}
+static void help_art(uint32_t *pixels, int use_deck, int stride) {
+    unpack(pixels, use_deck ? 101 : 102, 1920, 1012, stride);
 }
 
 // The game keeps the Help atlas across menu visits. Keep a copy of only its
 // original panel and refresh that rectangle on the immediate rendering thread.
 typedef int(WINAPI *ActivePad)(void);
-static ActivePad input_slot, display_row;
+static ActivePad input_slot;
+static int(WINAPI *config_input)(int);
 static ID3D11Texture2D *config_atlas;
-static int last_row = -1;
-static const uint32_t *footer;
-enum { ROW_WIDTH = 1070, ROW_HEIGHT = 48 };
 static ID3D11DeviceContext4Vtbl ctx_methods, *ctx_original;
 static ID3D11Texture2D *atlas;
 static uint32_t *keyboard;
@@ -199,9 +200,8 @@ static void remember_panel(ID3D11Texture2D *texture, const uint32_t *pixels, int
 static void WINAPI bind_views(ID3D11DeviceContext4 *ctx, UINT start, UINT count,
                               ID3D11ShaderResourceView *const *views) {
     DWORD now = GetTickCount();
-    if (views && now - checked >= (config_atlas ? 32 : 100) &&
-        TryAcquireSRWLockExclusive(&panel_lock)) {
-        for (UINT i = 0; (atlas || config_atlas) && i < count; i++) {
+    if (views && now - checked >= 100 && TryAcquireSRWLockExclusive(&panel_lock)) {
+        for (UINT i = 0; atlas && i < count; i++) {
             if (!views[i])
                 continue;
             ID3D11Resource *res = NULL;
@@ -209,23 +209,7 @@ static void WINAPI bind_views(ID3D11DeviceContext4 *ctx, UINT start, UINT count,
             if (!res)
                 continue;
             BOOL is_panel = res == (ID3D11Resource *)atlas;
-            BOOL is_config = res == (ID3D11Resource *)config_atlas;
             ID3D11Resource_Release(res);
-            if (is_config) {
-                checked = now;
-                int row = display_row();
-                if (row >= 0 && row < 7) {
-                    int variant = row + (current_style() + 1) * 7;
-                    if (variant != last_row) {
-                        D3D11_BOX box = {2624, 1573, 0, 2624 + ROW_WIDTH, 1573 + ROW_HEIGHT, 1};
-                        ctx_original->UpdateSubresource(
-                            ctx, (ID3D11Resource *)config_atlas, 0, &box,
-                            footer + variant * ROW_WIDTH * ROW_HEIGHT, ROW_WIDTH * 4, 0);
-                        last_row = variant;
-                    }
-                }
-                break;
-            }
             if (!is_panel)
                 continue;
             checked = now;
@@ -256,6 +240,169 @@ static ID3D11Device5Vtbl methods;
 static ID3D11Device5Vtbl *original;
 static SRWLOCK lock = SRWLOCK_INIT;
 
+// This build draws Config as four-vertex triangle strips in 1920x1080
+// coordinates. Track only the most recent quad and validate its binding.
+typedef struct {
+    float x, y;
+    uint32_t tint;
+    float u, v;
+} Vertex;
+static Vertex quad[4];
+static ID3D11Buffer *source, *extra;
+static int state;
+static BOOL in_config;
+enum { SHEET_Y = 2600 };
+static HRESULT WINAPI create_buffer(ID3D11Device5 *dev, const D3D11_BUFFER_DESC *d,
+                                    const D3D11_SUBRESOURCE_DATA *data, ID3D11Buffer **out) {
+    HRESULT hr = original->CreateBuffer(dev, d, data, out);
+    if (config_atlas && SUCCEEDED(hr) && out && data && d->ByteWidth == sizeof quad &&
+        (d->BindFlags & D3D11_BIND_VERTEX_BUFFER)) {
+        source = *out;
+        memcpy(quad, data->pSysMem, sizeof quad);
+    }
+    return hr;
+}
+static void WINAPI update(ID3D11DeviceContext4 *ctx, ID3D11Resource *r, UINT sub,
+                          const D3D11_BOX *box, const void *data, UINT pitch, UINT slice) {
+    if (config_atlas && data && r && !sub) {
+        D3D11_RESOURCE_DIMENSION dim;
+        ID3D11Resource_GetType(r, &dim);
+        if (dim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+            D3D11_BUFFER_DESC b;
+            ID3D11Buffer_GetDesc((ID3D11Buffer *)r, &b);
+            if ((b.BindFlags & D3D11_BIND_VERTEX_BUFFER) &&
+                (box ? box->right - box->left : b.ByteWidth) == sizeof quad) {
+                source = (ID3D11Buffer *)r;
+                memcpy(quad, data, sizeof quad);
+            }
+        }
+    }
+    ctx_original->UpdateSubresource(ctx, r, sub, box, data, pitch, slice);
+}
+
+static void submit(ID3D11DeviceContext4 *ctx, Vertex *vertices) {
+    UINT stride = sizeof(Vertex), offset = 0;
+    // Holding the binding alone is insufficient when switching buffers.
+    ID3D11Buffer_AddRef(source);
+    ctx_original->UpdateSubresource(ctx, (ID3D11Resource *)extra, 0, NULL, vertices, 0, 0);
+    ctx_original->IASetVertexBuffers(ctx, 0, 1, &extra, &stride, &offset);
+    ctx_original->Draw(ctx, 4, 0);
+    ctx_original->IASetVertexBuffers(ctx, 0, 1, &source, &stride, &offset);
+    ID3D11Buffer_Release(source);
+}
+static void sprite(ID3D11DeviceContext4 *ctx, int x, int y, int u, int v, int w, int h,
+                   uint32_t tint) {
+    Vertex a[4];
+    for (int i = 0; i < 4; i++) {
+        int dx = i >= 2 ? w : 0, dy = i % 2 ? h : 0;
+        a[i] = (Vertex){x - 960 + dx, y - 540 + dy, tint, (u + dx) / (float)SIDE,
+                        (v + dy) / (float)SIDE};
+    }
+    submit(ctx, a);
+}
+
+// The footer shader reads source colors directly. Tint the game's own
+// monochrome masks in unused atlas space, leaving the originals untouched.
+enum { MASK_Y = SHEET_Y + 1060 };
+static void tint_mask(uint32_t *pixels, int dest, int u, int v, int w, int h, uint32_t color) {
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            uint32_t a = pixels[(v + y) * SIDE + u + x] & 0xff000000;
+            pixels[(MASK_Y + y) * SIDE + dest + x] = a | color;
+        }
+}
+
+static void display_page(ID3D11DeviceContext4 *ctx) {
+    const int x = 150, y = 722;
+    const uint32_t white = 0xffffffff;
+    int style = current_style() + 1;
+    if (state) {
+        // Inactive tabs retain the native spacing and icons.
+        static const int centers[3][2] = {{409, 281}, {299, 413}, {213, 562}};
+        for (int i = 0; i < 3; i++) {
+            int cx = centers[i][0], cy = centers[i][1];
+            sprite(ctx, cx - 67, cy - 67, 3949, 445, 134, 134, white);
+            sprite(ctx, cx - 65, cy - 65, 0, MASK_Y, 130, 130, white);
+        }
+        sprite(ctx, 367, 234, 270, MASK_Y, 90, 90, white);
+        sprite(ctx, 261, 369, 370, MASK_Y, 82, 84, white);
+        sprite(ctx, 167, 523, 460, MASK_Y, 92, 73, white);
+    }
+    sprite(ctx, x - 67, y - 67, 3949, 445, 134, 134, white);
+    sprite(ctx, x - 65, y - 65, state ? 135 : 0, MASK_Y, 130, 130, white);
+    sprite(ctx, x - 50, y - 50, state ? 100 : 0, SHEET_Y, 100, 100, white);
+    if (state) {
+        int index = state - 1, selected = index % 4, saved = index / 4 % 4, message = index / 16;
+        sprite(ctx, 810, 132, 244, SHEET_Y, 480, 92, white);
+        sprite(ctx, 595 - 40 * selected, 254 + 96 * selected, 1, 1754, 1600, 68, white);
+        sprite(ctx, 465, 246, 0, SHEET_Y + 100, 1080, 408, white);
+        sprite(ctx, 1550 - 40 * saved, 249 + 96 * saved, 0, SHEET_Y + 710, 160, 70, white);
+        sprite(ctx, 530, 680, 0, SHEET_Y + 496 + 72 * message, 1040, 70, white);
+    }
+    sprite(ctx, 822, 1030, 0, SHEET_Y + 792 + (style * 2 + !!state) * 44, 1070, 44, white);
+}
+
+static void WINAPI config_draw(ID3D11DeviceContext4 *ctx, UINT count, UINT start) {
+    if (!config_atlas || !source || count != 4 || start)
+        goto normal;
+    int u = (int)(quad[0].u * SIDE), v = (int)(quad[0].v * SIDE);
+    if (!in_config && u != 3321)
+        goto normal;
+    ID3D11ShaderResourceView *view = NULL;
+    ctx_original->PSGetShaderResources(ctx, 0, 1, &view);
+    if (!view)
+        goto normal;
+    ID3D11Resource *r = NULL;
+    ID3D11ShaderResourceView_GetResource(view, &r);
+    ID3D11ShaderResourceView_Release(view);
+    if (!r)
+        goto normal;
+    ID3D11Resource_Release(r);
+    if (r != (ID3D11Resource *)config_atlas)
+        goto normal;
+    UINT stride = 0, off = 0;
+    ID3D11Buffer *b = NULL;
+    ctx_original->IAGetVertexBuffers(ctx, 0, 1, &b, &stride, &off);
+    if (b)
+        ID3D11Buffer_Release(b);
+    if (b != source || stride != sizeof(Vertex) || off)
+        goto normal;
+    // The rotating text, sound and voice captions uniquely identify each page.
+    if (u == 3321 && (v == 445 || v == 1 || v == 230)) {
+        int page = v == 445 ? 1 : v == 1 ? 2 : 3;
+        state = config_input(page);
+        in_config = state >= 0;
+        if (state > 0)
+            return;
+        goto normal;
+    }
+    if (!in_config)
+        goto normal;
+    if (u == 2554 && v == 1555) {
+        in_config = FALSE;
+        ctx_original->Draw(ctx, count, start);
+        display_page(ctx);
+        return;
+    }
+    if (state > 0) {
+        // Keep all three original icons. Move the rotating selection to Display.
+        if (u == 3789 && v == 445) {
+            Vertex ring[4];
+            float x = (quad[0].x + quad[3].x) / 2, y = (quad[0].y + quad[3].y) / 2;
+            for (int i = 0; i < 4; i++) {
+                ring[i] = quad[i];
+                ring[i].x += 150 - 960 - x;
+                ring[i].y += 722 - 540 - y;
+            }
+            submit(ctx, ring);
+            return;
+        }
+        return;
+    }
+normal:
+    ctx_original->Draw(ctx, count, start);
+}
+
 static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2D_DESC *desc,
                                      const D3D11_SUBRESOURCE_DATA *data, ID3D11Texture2D **out) {
     uint32_t *copy = NULL;
@@ -270,15 +417,30 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
                 continue;
             if (!copy) {
                 is_help = input_slot && i == 0 && matches(data->pSysMem, &prompts[1]);
-                is_config = display_row && footer && i == 3 && matches(data->pSysMem, &prompts[8]);
+                is_config = config_input && extra && i == 3 && matches(data->pSysMem, &prompts[8]);
                 use_deck = current_style();
-                if (use_deck < 0)
+                if (use_deck < 0 && !is_config)
                     break;
                 size_t bytes = SIDE * SIDE * sizeof *copy;
                 copy = malloc(bytes);
-                if (!copy)
+                if (!copy) {
+                    is_config = FALSE;
                     break;
+                }
                 memcpy(copy, data->pSysMem, bytes);
+                if (is_config) {
+                    is_config = unpack(copy + SHEET_Y * SIDE, 103, 1536, 1056, SIDE);
+                    if (is_config) {
+                        tint_mask(copy, 0, 3964, 230, 130, 130, 0x0084ff);
+                        tint_mask(copy, 135, 3964, 230, 130, 130, 0xff0000);
+                        tint_mask(copy, 270, 3967, 581, 90, 90, 0x0084ff);
+                        tint_mask(copy, 370, 3967, 673, 82, 84, 0x0084ff);
+                        tint_mask(copy, 460, 3964, 362, 92, 73, 0x0084ff);
+                    }
+                    if (is_config)
+                        for (int y = 1573; y < 1621; y++)
+                            memset(copy + y * SIDE + 2624, 0, 1070 * 4);
+                }
                 changed = *data;
                 changed.pSysMem = copy;
                 // Only replace the English Help panel if both English
@@ -286,7 +448,8 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
                 if (is_help)
                     help_art(copy, use_deck, SIDE);
             }
-            draw(copy, &prompts[i], use_deck, SIDE);
+            if (!is_config && use_deck >= 0)
+                draw(copy, &prompts[i], use_deck, SIDE);
         }
     }
     HRESULT hr = original->CreateTexture2D(device, desc, copy ? &changed : data, out);
@@ -298,7 +461,7 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
         if (config_atlas)
             ID3D11Texture2D_Release(config_atlas);
         config_atlas = *out;
-        last_row = -1;
+        in_config = FALSE;
         ReleaseSRWLockExclusive(&panel_lock);
     }
     free(copy);
@@ -343,12 +506,7 @@ HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
             if (pad)
                 input_slot = (ActivePad)GetProcAddress(pad, "ACActivePad");
             if (input_slot && getenv("AC_DIRECT")) {
-                HMODULE self = (HMODULE)&__ImageBase;
-                HRSRC res = FindResourceW(self, MAKEINTRESOURCEW(103), MAKEINTRESOURCEW(10));
-                if (res && SizeofResource(self, res) == ROW_WIDTH * ROW_HEIGHT * 21 * 4) {
-                    footer = LockResource(LoadResource(self, res));
-                    display_row = (ActivePad)GetProcAddress(pad, "ACDisplay");
-                }
+                config_input = (void *)GetProcAddress(pad, "ACConfig");
             }
             if (input_slot) {
                 ID3D11DeviceContext *base = NULL;
@@ -360,6 +518,15 @@ HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
                         ctx_original = ctx->lpVtbl;
                         ctx_methods = *ctx_original;
                         ctx_methods.PSSetShaderResources = bind_views;
+                        if (config_input) {
+                            D3D11_BUFFER_DESC d = {.ByteWidth = sizeof quad,
+                                                   .Usage = D3D11_USAGE_DEFAULT,
+                                                   .BindFlags = D3D11_BIND_VERTEX_BUFFER};
+                            if (SUCCEEDED(ID3D11Device_CreateBuffer(*device, &d, NULL, &extra))) {
+                                ctx_methods.Draw = config_draw;
+                                ctx_methods.UpdateSubresource = update;
+                            }
+                        }
                         ctx->lpVtbl = &ctx_methods;
                     }
                     ID3D11DeviceContext4_Release(ctx);
@@ -369,6 +536,8 @@ HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
             }
             original = v5->lpVtbl;
             methods = *original;
+            if (extra)
+                methods.CreateBuffer = create_buffer;
             methods.CreateTexture2D = create_texture;
             v5->lpVtbl = &methods;
         }

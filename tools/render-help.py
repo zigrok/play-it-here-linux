@@ -158,42 +158,60 @@ for name in ("deck","xbox"):
         for color, group in itertools.groupby(memoryview(data).cast("I")):
             out.write(struct.pack("<II",sum(1 for _ in group),color))
 
-# Config footer atlas. The left and right limits leave the game's slanted
-# border intact. Each keyboard, Xbox and Deck row has seven states.
-def footer(style, state):
-    kb = style == 0
-    arrow = "F6" if kb else "‹  ›"
-    ok, cancel = ("F7","F8") if kb else ("A", "B")
-    if state == 0:
-        names = [("↑↓","Select"), (("Q E", "LB RB", "L1 R1")[style],"Page"),
-                 ("F2" if kb else "Y","Reset"), ("A","OK"), ("X" if kb else "B","Back"),
-                 ("F5" if kb else "View","Display")]
-        offsets = [7, 184, 387, 548, 667, 823]
-    elif state <= 4:
-        choice = ("Fullscreen", "Window  1024 × 576", "Window  1280 × 720", "Window  1920 × 1080")[state-1]
-        names = [("DISPLAY",""), (arrow,choice), (ok,"Save"), (cancel,"Cancel")]
-        offsets = [9, 191, 685, 854]
-    else:
-        msg = "Saved    /    Takes effect next launch" if state==5 else "Unable to save display settings"
-        return rect(0,0,1070,48,8,"#192128")+text(535,34,msg,29,"#66e4be" if state==5 else "#ff966d")
-    parts = [rect(0,0,1070,48,8,"#191d22")]
-    for x,(label,desc) in zip(offsets,names):
-        accent = label=="DISPLAY" or desc=="Display"
-        width = max(38,len(label)*17+17)
-        if label in ("A","B","Y") and not kb:
-            parts += [circle(x+19,24,18,{"A":"#62e995","B":"#ff7777","Y":"#ffd35b"}[label],"none"),
-                      text(x+19,33,label,25,"#13171c")]
-        else:
-            parts += [rect(x,6,width,36,8,"#ff9b26" if accent else "#e0e6ec"),
-                      text(x+width/2,32,label,23,"#11151a")]
-        parts.append(text(x+width+10,34,desc,28,"#ffb24f" if accent else "#ffffff","start",600))
-    return "".join(parts)
+# A compact sheet of transparent sprites for the unused lower Config atlas.
+# Native rings, animated focus and selection bar are drawn by the game.
+def menu():
+    parts = ['<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="1056" font-family="Noto Sans">']
+    for x, color in ((0,"#0084ff"), (100,"#ff0000")):
+        parts.append(f'<g transform="translate({x} 0) rotate(-35 50 50)" fill="{color}">')
+        parts.append(rect(11,19,78,53,6,"none",color,7))
+        parts.append(rect(41,73,18,9,1,color)+rect(25,81,50,6,3,color)+"</g>")
+    parts.append('<g font-style="italic">')
+    def label(x,y,value,size,anchor="start",shade="#e6e6e6"):
+        parts.append(text(x+2,y+3,value,size,"#111111",anchor))
+        parts.append(text(x,y,value,size,shade,anchor))
+    label(250,64,"Display",42)
+    for i, name in enumerate(("Fullscreen", "1024 × 576", "1280 × 720", "1920 × 1080")):
+        x=40*i
+        y=110+96*i
+        label(480-x,y+43,"Screen Mode" if not i else "Window Size",30,"end")
+        parts.append(rect(500-x,y+30,144,2,1,"#cccccc"))
+        for end in (500,644):
+            parts.append(circle(end-x,y+31,5,"#dddddd","none"))
+        parts.append(rect(665-x,y+4,390,54,27,"#ffffff22","#b2b2b2",4))
+        label(860-x,y+42,name,29,"middle")
+    label(10,548,"Changes take effect the next time you start the game.",27)
+    label(10,620,"Saved. Restart the game to apply your selection.",27)
+    label(10,692,"Could not save the display setting.",27)
+    label(10,764,"Saved",25)
+    parts.append('</g>')
+    for style in range(3):
+        for active in range(2):
+            y=792+44*(style*2+active)
+            kb=style==0
+            keys = [("F6" if active and kb else "↑↓", "Select"),
+                    (("Q E","LB RB","L1 R1")[style],"Page"),
+                    ("F7" if kb and active else "A", "Save" if active else "Confirm"),
+                    (("F8" if active else "X") if kb else "B", "Back")]
+            if not active:
+                keys.insert(2,("F2" if kb else "Y","Reset"))
+                if kb:
+                    keys.append(("F5","Display"))
+            positions={4:[75,335,630,855],5:[10,210,455,660,902],6:[5,169,333,490,694,851]}
+            for x,(key,desc) in zip(positions[len(keys)],keys):
+                w=max(36,15*len(key)+12)
+                if key in ("A","B","Y") and not kb:
+                    parts.append(circle(x+18,y+22,17,{"A":"#62e995","B":"#ff7777","Y":"#ffd35b"}[key],"none"))
+                else:
+                    parts.append(rect(x,y+6,w,32,7,"#dadde0"))
+                parts.append(text(x+w/2,y+30,key,22,"#11151a"))
+                parts.append(text(x+w+9,y+31,desc,25,"#e1e1e1","start",600))
+    return "".join(parts)+"</svg>"
 
-rows = [footer(s,r) for s in range(3) for r in range(7)]
-svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1070" height="1008" font-family="Noto Sans">'
-svg += "".join(f'<g transform="translate(0 {i*48})">{row}</g>' for i,row in enumerate(rows))+"</svg>"
-png = subprocess.check_output(["rsvg-convert"],input=svg.encode())
+png = subprocess.check_output(["rsvg-convert"],input=menu().encode())
 (OUT/"display.png").write_bytes(png)
 data = subprocess.check_output(["ffmpeg","-loglevel","error","-i","-","-pix_fmt","bgra","-f","rawvideo","-"],input=png)
-assert len(data) == 1070 * 48 * 21 * 4
-(OUT/"display.bgra").write_bytes(data)
+assert len(data)==1536*1056*4
+with (OUT/"display.runs").open("wb") as out:
+    for color, group in itertools.groupby(memoryview(data).cast("I")):
+        out.write(struct.pack("<II",sum(1 for _ in group),color))

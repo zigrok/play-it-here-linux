@@ -78,9 +78,11 @@ The original upload is used if allocation fails. Each keycap has its own
 position and fingerprint. Check the English Config, Help, legal, Tips, Load,
 Save and Auto Load screens after changes. Keep other D3D11 proxies separate.
 
-For direct-launch, resource 103 contains the Config footer rows in
-display.bgra. Inspect display.png along with the two Help panels. The
-wrapper supplies AC_DIRECT with the current preset index. Only when the
-English Config atlas is bound does the graphics proxy poll ACDisplay for
-the selected row. Test both View and F5, save and cancel, then check the
-window size after restarting. Keep LAUNCH_SHA256 in sync with ac-launch.py.
+For direct-launch, resource 103 contains transparent sprites for the fourth
+Config tab. Inspect display.png with the Help panels. The wrapper supplies
+AC_DIRECT with the current preset index. The graphics proxy recognizes the
+English Config texture, adds sprites in unused space, then identifies the
+current page by its rotating caption. ACConfig handles controller navigation
+only while those draws are recent. Check shoulder navigation in both
+directions, View and F5, save and cancel, and the window size after restarting.
+Keep LAUNCH_SHA256 in sync with ac-launch.py.

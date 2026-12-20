@@ -85,8 +85,10 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-INPUT_SHA256 = "239d51b132a203416be90864f48ee211b3647e8fefed2fa42a24178e76bd032f"
-PROMPTS_SHA256 = "6e8597ffe9ef202a3fdde1f6e9718be5eb0a90a6555cdb1521188e015e08dade"
+INPUT_SHA256 = "fb2826989c68ed9b85c78b424a2a6af66f7270796b19a7e861de7b286a5ef508"
+FOOTER_INPUT_SHA256 = "239d51b132a203416be90864f48ee211b3647e8fefed2fa42a24178e76bd032f"
+PROMPTS_SHA256 = "983b7099d087e9094491122b030ebf1193356bf52b5d4aaabe6000c7a87ff409"
+FOOTER_PROMPTS_SHA256 = "6e8597ffe9ef202a3fdde1f6e9718be5eb0a90a6555cdb1521188e015e08dade"
 LAUNCH_SHA256 = "0f713354d8f1fc9bc08f66624a8963ac458c15da58249200d3e9acc2c9aa4448"
 OLD_INPUT_SHA256 = "e755da856cef3e42c503f5dab101b1dcd83cb82fa6c4d5da703c0068c960ee91"
 HELP_SHA256 = "7be04b802a5e6a31cadabd44f1a2ce755d6927efbe3414cec9d0078f98088c64"
@@ -117,7 +119,9 @@ class _ControllerPrompts(InstallFile):
         target = root / self.relative_path
         if target.is_symlink():
             return CheckResult("blocked", "Refusing to replace a linked D3D11 override")
-        if target.is_file() and sha256_file(str(target)) in (LEGACY_PROMPTS_SHA256, SMOOTH_SHA256, HELP_SHA256):
+        if target.is_file() and sha256_file(str(target)) in (
+            LEGACY_PROMPTS_SHA256, SMOOTH_SHA256, HELP_SHA256, FOOTER_PROMPTS_SHA256,
+        ):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid controller prompt update")
             result = CheckResult("ready", "would upgrade the original controller prompt DLL")
@@ -146,7 +150,7 @@ class _ControllerInput(InstallFile):
             ):
                 return CheckResult("blocked", "Existing XInput override needs manual review")
         target = root / self.relative_path
-        if target.is_file() and sha256_file(str(target)) == OLD_INPUT_SHA256:
+        if target.is_file() and sha256_file(str(target)) in (OLD_INPUT_SHA256, FOOTER_INPUT_SHA256):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid XInput update")
             result = CheckResult("ready", "would upgrade the controller shortcut DLL")

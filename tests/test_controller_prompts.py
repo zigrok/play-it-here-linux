@@ -113,3 +113,16 @@ class ControllerPromptTests(unittest.TestCase):
                 self.assertEqual(os.environ["AC_DIRECT"], str(i))
             os.environ["AC_LAUNCHER"] = "1"
             self.assertEqual(wrapper["command"](argv), argv)
+
+    def test_direct_launch_upgrades_footer_and_restores_both_dlls(self):
+        graphics, inputs, _, _ = self.profile.actions("direct-launch")
+        for action, name in [(graphics, "FOOTER_PROMPTS_SHA256"), (inputs, "FOOTER_INPUT_SHA256")]:
+            target = self.root / action.relative_path
+            target.write_bytes(b"previous footer")
+            with patch.object(ac, name, sha256_file(str(target))):
+                self.assertEqual(action.check(self.ctx).status, "ready")
+                action.apply(self.ctx)
+                self.assertEqual(action.check(self.ctx).status, "applied")
+        self.ctx.tx.revert()
+        for action in (graphics, inputs):
+            self.assertEqual((self.root / action.relative_path).read_bytes(), b"previous footer")
