@@ -32,10 +32,15 @@ See [THIRD_PARTY.md](../THIRD_PARTY.md) for licenses.
 ## ANONYMOUS;CODE menu prompts
 
 The optional controller-prompts variant uses a 32-bit D3D11 proxy. Build
-from the repository root with LLVM-MinGW 20261215 (UCRT) on PATH.
+from the repository root with LLVM-MinGW 20261215 (UCRT), Python 3,
+rsvg-convert and ffmpeg on PATH. The generator rasterizes ac-buttons.svg at
+8× resolution and averages each 8×8 block using alpha-weighted colors.
+The DLL embeds the resulting artwork. Players need no extra dependencies.
 
 ```sh
-i686-w64-mingw32-clang -O2 -Wall -Wextra -Werror -shared -s \
+headers=$(mktemp -d)
+python3 tools/render-buttons.py > "$headers/ac-buttons.h" &&
+i686-w64-mingw32-clang -I"$headers" -O2 -Wall -Wextra -Werror -shared -s \
   -Wl,--kill-at,--no-insert-timestamp tools/ac-prompts.c tools/ac-prompts.def \
   -ldxguid -o steampatch/assets/anonymous-code/d3d11.dll
 sha256sum steampatch/assets/anonymous-code/d3d11.dll

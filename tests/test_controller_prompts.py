@@ -42,6 +42,16 @@ class ControllerPromptTests(unittest.TestCase):
         self.assertFalse(target.exists())
         self.assertEqual(audio.read_bytes(), b"audio")
 
+    def test_prompt_upgrade_backs_up_only_known_build(self):
+        target = self.root / "d3d11.dll"
+        target.write_bytes(b"previous prompts")
+        with patch.object(ac, "LEGACY_PROMPTS_SHA256", sha256_file(str(target))):
+            self.assertEqual(self.action.check(self.ctx).status, "ready")
+            self.action.apply(self.ctx)
+            self.assertEqual(self.action.check(self.ctx).status, "applied")
+            self.ctx.tx.revert()
+            self.assertEqual(target.read_bytes(), b"previous prompts")
+
     def test_unknown_build_and_running_game_block_install(self):
         self.ctx.steam.game_running.return_value = True
         self.assertEqual(self.action.check(self.ctx).status, "blocked")

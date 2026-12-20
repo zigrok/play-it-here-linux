@@ -83,7 +83,8 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-PROMPTS_SHA256 = "d82434abdf298870d2bae8491f7a4f0fed3982dd7e891ce95319e79528a478f4"
+PROMPTS_SHA256 = "2b74b43aaf71f378f885e7cec7523aaf443b3414c016acc8ee75da5a7a13c1f0"
+LEGACY_PROMPTS_SHA256 = "d82434abdf298870d2bae8491f7a4f0fed3982dd7e891ce95319e79528a478f4"
 GAME_SHA256 = "df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef"
 
 
@@ -106,7 +107,15 @@ class _ControllerPrompts(InstallFile):
             return CheckResult("blocked", "Controller prompts require game.exe from build 12151712")
         if any(p.name.lower() == "d3d11.dll" and p.name != self.relative_path for p in root.iterdir()):
             return CheckResult("blocked", "Another D3D11 override is already installed")
-        result = super().check(ctx)
+        target = root / self.relative_path
+        if target.is_symlink():
+            return CheckResult("blocked", "Refusing to replace a linked D3D11 override")
+        if target.is_file() and sha256_file(str(target)) == LEGACY_PROMPTS_SHA256:
+            if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
+                return CheckResult("blocked", "Missing or invalid controller prompt update")
+            result = CheckResult("ready", "would upgrade the original controller prompt DLL")
+        else:
+            result = super().check(ctx)
         if result.status == "ready" and ctx.steam.game_running(ctx.game):
             return CheckResult("blocked", "Close the game and its launcher before installing prompts")
         return result

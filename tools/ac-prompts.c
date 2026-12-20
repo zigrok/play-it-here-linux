@@ -56,66 +56,37 @@ static int matches(const uint32_t *pixels, const Prompt *p) {
     return h == p->fingerprint;
 }
 
-// Small original 5x7 letterforms, rasterized at the game's native resolution.
+// Generated at build time from the SVG. Tile order follows enum Button,
+// with two additional tiles for the Deck shoulder labels.
+#include "ac-buttons.h"
 static int deck;
-static const unsigned char letters[][7] = {
-    {14, 17, 17, 31, 17, 17, 17}, // A
-    {30, 17, 17, 30, 17, 17, 30}, // B
-    {17, 17, 10, 4, 4, 4, 4},     // Y
-    {16, 16, 16, 16, 16, 16, 31}, // L
-    {30, 17, 17, 30, 20, 18, 17}, // R
-    {15, 16, 16, 14, 1, 1, 30},   // S
-    {4, 12, 4, 4, 4, 4, 14}       // 1
-};
-static void label(uint32_t *dst, int cx, int letter, int scale, uint32_t color) {
-    for (int y = 0; y < 7; y++)
-        for (int x = 0; x < 5; x++)
-            if (letters[letter][y] & (16 >> x))
-                for (int i = 0; i < scale; i++)
-                    for (int j = 0; j < scale; j++)
-                        dst[(16 - 7 * scale / 2 + y * scale + i) * SIDE + cx - 5 * scale / 2 +
-                            x * scale + j] = color;
+
+static uint32_t blend(uint32_t fg, uint32_t bg) {
+    unsigned a = fg >> 24;
+    if (!a)
+        return bg;
+    if (a == 255)
+        return fg;
+    unsigned back = (bg >> 24) * (255 - a);
+    unsigned total = a * 255 + back;
+    uint32_t out = ((total + 127) / 255) << 24;
+    for (int shift = 0; shift < 24; shift += 8) {
+        unsigned f = (fg >> shift) & 255, b = (bg >> shift) & 255;
+        out |= ((f * a * 255 + b * back + total / 2) / total) << shift;
+    }
+    return out;
 }
 
 static void draw(uint32_t *pixels, const Prompt *p) {
     uint32_t *dst = pixels + p->y * SIDE + p->x;
-    const uint32_t ink = 0xff0a101a, white = 0xfff5f7fa;
-    const uint32_t fill[] = {0xff57ed8a, 0xffff6267, 0xffffce46};
-    const int mid = p->width / 2;
-    enum Button b = p->button;
     uint32_t bg = dst[0];
+    int tile = p->button;
+    if (deck && (tile == LB || tile == RB))
+        tile = tile == LB ? 7 : 8;
+    int left = (67 - p->width) / 2;
     for (int y = 0; y < HEIGHT; y++)
-        for (int x = 0; x < p->width; x++) {
-            int dx = abs(x - mid), dy = abs(y - 16), r = dx * dx + dy * dy;
-            uint32_t c = bg;
-            if (b <= Y) {
-                if (r <= 268)
-                    c = r <= 227 ? fill[b] : ink;
-            } else if (b == PAD) {
-                if ((dx <= 5 && dy <= 15) || (dy <= 5 && dx <= 15))
-                    c = white;
-                if (dx <= 2 && dy <= 2)
-                    c = ink;
-            } else if (b == STICK) {
-                if (r <= 268)
-                    c = r <= 210 ? ink : white;
-                if ((abs(x - mid + 23) <= 7 && dy <= 7 && y - 9 >= 2 * abs(x - mid + 23)) ||
-                    (abs(x - mid - 23) <= 7 && dy <= 7 && 23 - y >= 2 * abs(x - mid - 23)))
-                    c = white;
-            } else if (dx <= 15 && dy <= 11 && dx + dy <= 23)
-                c = white;
-            dst[y * SIDE + x] = c;
-        }
-    if (b <= Y)
-        label(dst, mid, b, 3, ink);
-    if (b == LB || b == RB) {
-        label(dst, mid - 6, b == LB ? 3 : 4, 2, ink);
-        label(dst, mid + 6, deck ? 6 : 1, 2, ink);
-    }
-    if (b == STICK) {
-        label(dst, mid - 5, 4, 2, white);
-        label(dst, mid + 6, 5, 2, white);
-    }
+        for (int x = 0; x < p->width; x++)
+            dst[y * SIDE + x] = blend(buttons[tile * HEIGHT + y][left + x], bg);
 }
 
 static ID3D11Device5Vtbl methods;

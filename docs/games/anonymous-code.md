@@ -82,6 +82,9 @@ Steam can stay open.
 ./bin/steampatch fix 2291020 --variant controller-prompts
 ```
 
+Re-run the same command to upgrade the original pixel-style prompts to the
+smoothed vector artwork. The installer recognizes the old DLL by SHA-256.
+
 This adds only `AC/d3d11.dll` for the tested Windows build under Proton with
 DXVK. Existing graphics mods using that filename block installation. The
 proxy draws a D-pad, A/B/Y buttons, shoulder buttons and right-stick hints
