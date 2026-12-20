@@ -7,7 +7,7 @@
 | Install path | `~/.local/share/Steam/steamapps/common/AC` |
 | Build ID tested | `12151712` |
 | `game.exe` SHA-256 | `df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef` |
-| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only`, `controller-prompts` |
+| Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only`, `controller-prompts`, `controller-help` |
 | Runtime | Proton Experimental preferred, Proton 11.0 supported as fallback |
 
 ## Symptom
@@ -100,6 +100,50 @@ keyboard hints. Restart the game. Keep the existing DLL overrides and
 `%command%` intact. To unload only this graphics proxy, close the game and
 move the steampatch-installed `d3d11.dll` out of AC. The regular revert
 command restores **all** recorded changes for this game.
+
+## Controller Help and extra shortcuts
+
+Close the game and launcher first. This includes the prompt graphics above.
+Install the default audio/movie fix separately if needed.
+
+```bash
+./bin/steampatch fix 2291020 --variant controller-help --dry-run
+./bin/steampatch fix 2291020 --variant controller-help --restart-steam
+```
+
+The extra variant installs a game-local `xinput1_4.dll` and adds
+`xinput1_4=n,b` to this game's Wine overrides. Use Proton with DXVK and
+a standard Steam Input gamepad layout. The installer recognizes the earlier
+steampatch prompt builds and preserves the audio and video overrides.
+
+Open Help from the title menu or from Menu during play. Use a directional
+button or a keyboard arrow to switch the displayed guide. The keyboard and
+mouse page is the original English artwork. The two controller guides use
+Steam Input's reported device type for the active XInput slot. Some devices
+and remaps are indistinguishable. In that case force `AC_PROMPTS=deck` or
+`AC_PROMPTS=xbox` before the existing launch options. Use `AC_PROMPTS=off`
+to disable both custom artwork and shortcuts. Restart after changing flags.
+
+A confirms, B goes back or cancels auto/skip, X toggles Auto, Y opens the
+backlog during dialogue, and Menu opens the system menu. Tap View (overlapping
+rectangles) for Tips. The new shortcuts use View first, then a second button.
+
+| Hold View and press | Action | Equivalent |
+| --- | --- | --- |
+| A | Hold to skip | Q |
+| B or Y | Hacking trigger when the story allows it | Z or C |
+| X | Toggle Skip | E |
+| D-pad up/down | Scroll a Tips entry | [ or ] |
+| L1 / LB | Toggle fullscreen | F11 |
+| R1 / RB | Request a Steam screenshot | Steam screenshot API, F12 fallback |
+| Menu for 1.5 seconds | Request exit | Escape |
+
+The game controls when each action is available. No quick-save macro is
+assigned. On Proton, changing display modes during play can hang the game.
+Prefer the launcher display setting, especially with unsaved progress.
+Steam screenshots require the overlay. The original Help diagram and its
+legal screen remain available. Full revert removes all recorded fixes for
+this app, including the default profile if installed.
 
 ## What the default variant installs
 

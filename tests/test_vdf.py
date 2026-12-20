@@ -96,6 +96,17 @@ class VDFEditTests(unittest.TestCase):
         )
         self.assertEqual(text.count('"477160"\n\t\t{\n\t\t\t"name"'), 1)
 
+    def test_quoted_launch_options_replace_and_remove_entire_value(self):
+        initial = 'WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b" %command%'
+        updated = initial.replace('mfreadwrite=n,b', 'mfreadwrite=n,b;xinput1_4=n,b')
+        vdf.set_launch_options(self.path, 477160, initial)
+        original = Path(self.path).read_text()
+        vdf.set_launch_options(self.path, 477160, updated)
+        self.assertEqual(Path(self.path).read_text(),
+                         original.replace("mfreadwrite=n,b", "mfreadwrite=n,b;xinput1_4=n,b"))
+        vdf.remove_launch_options(self.path, 477160)
+        self.assertEqual(Path(self.path).read_text(), SAMPLE)
+
     def test_launch_options_roundtrip(self):
         self.assertTrue(vdf.set_launch_options(self.path, 477160, "PROTON_LOG=1 %command%"))
         text = Path(self.path).read_text(encoding="utf-8")

@@ -77,18 +77,160 @@ static uint32_t blend(uint32_t fg, uint32_t bg) {
     return out;
 }
 
-static void draw(uint32_t *pixels, const Prompt *p) {
-    uint32_t *dst = pixels + p->y * SIDE + p->x;
+static void draw(uint32_t *pixels, const Prompt *p, int use_deck, int stride) {
+    uint32_t *dst = pixels + p->y * stride + p->x;
     uint32_t bg = dst[0];
     int tile = p->button;
-    if (deck && (tile == LB || tile == RB))
+    if (use_deck && (tile == LB || tile == RB))
         tile = tile == LB ? 7 : 8;
     int left = (67 - p->width) / 2;
     for (int y = 0; y < HEIGHT; y++)
         for (int x = 0; x < p->width; x++)
-            dst[y * SIDE + x] = blend(buttons[tile * HEIGHT + y][left + x], bg);
+            dst[y * stride + x] = blend(buttons[tile * HEIGHT + y][left + x], bg);
 }
 
+// Match the active emulated XInput slot through the game's existing Steam API.
+// Steam Input v006 reports 2/3 for Xbox 360/One and 14 for Steam Deck.
+static int hardware_style(int slot) {
+    HMODULE api = GetModuleHandleW(L"steam_api.dll");
+    if (!api || slot < 0)
+        return deck;
+    void *(__cdecl * get_input)(void) = (void *)GetProcAddress(api, "SteamAPI_SteamInput_v006");
+    int(__cdecl * init)(void *, unsigned char) =
+        (void *)GetProcAddress(api, "SteamAPI_ISteamInput_Init");
+    uint64_t(__cdecl * handle)(void *, int) =
+        (void *)GetProcAddress(api, "SteamAPI_ISteamInput_GetControllerForGamepadIndex");
+    int(__cdecl * type)(void *, uint64_t) =
+        (void *)GetProcAddress(api, "SteamAPI_ISteamInput_GetInputTypeForHandle");
+    if (!get_input || !init || !handle || !type)
+        return deck;
+    void *input = get_input();
+    if (!input)
+        return deck;
+    static LONG started;
+    if (!InterlockedExchange(&started, 1))
+        init(input, 0);
+    void(__cdecl * run)(void *, unsigned char) =
+        (void *)GetProcAddress(api, "SteamAPI_ISteamInput_RunFrame");
+    if (run)
+        run(input, 0);
+    uint64_t id = handle(input, slot);
+    if (!id)
+        return 0; // Direct Xbox controller outside Steam Input.
+    switch (type(input, id)) {
+    case 2:
+    case 3:
+        return 0;
+    case 14:
+        return 1;
+    default:
+        return deck;
+    }
+}
+
+extern IMAGE_DOS_HEADER __ImageBase;
+static void help_art(uint32_t *pixels, int use_deck, int stride) {
+    HMODULE self = (HMODULE)&__ImageBase;
+    HRSRC resource =
+        FindResourceW(self, MAKEINTRESOURCEW(use_deck ? 101 : 102), MAKEINTRESOURCEW(10));
+    if (!resource)
+        return;
+    const uint32_t *runs = LockResource(LoadResource(self, resource));
+    DWORD count = SizeofResource(self, resource) / 8;
+    if (!runs)
+        return;
+    enum { WIDTH = 1920, ROWS = 1012 };
+    size_t total = 0;
+    for (DWORD i = 0; i < count; i++) {
+        if (runs[2 * i] > WIDTH * ROWS - total)
+            return;
+        total += runs[2 * i];
+    }
+    if (total != WIDTH * ROWS)
+        return;
+    size_t pos = 0;
+    for (DWORD i = 0; i < count; i++)
+        for (uint32_t n = 0; n < runs[2 * i]; n++, pos++)
+            pixels[(pos / WIDTH) * stride + pos % WIDTH] = runs[2 * i + 1];
+}
+
+// The game keeps the Help atlas across menu visits. Keep a copy of only its
+// original panel and refresh that rectangle on the immediate rendering thread.
+typedef int(WINAPI *ActivePad)(void);
+static ActivePad input_slot;
+static ID3D11DeviceContext4Vtbl ctx_methods, *ctx_original;
+static ID3D11Texture2D *atlas;
+static uint32_t *keyboard;
+static int last_style = -1;
+static DWORD checked;
+enum { PANEL_BYTES = 1920 * 1080 * 4 };
+static SRWLOCK panel_lock = SRWLOCK_INIT;
+
+static int current_style(void) {
+    const char *style = getenv("AC_PROMPTS");
+    if (!input_slot || (style && strcmp(style, "auto")))
+        return deck;
+    int index = input_slot();
+    if (index == -2)
+        return -1;
+    return hardware_style(index);
+}
+
+static void remember_panel(ID3D11Texture2D *texture, const uint32_t *pixels, int style) {
+    AcquireSRWLockExclusive(&panel_lock);
+    if (!keyboard)
+        keyboard = malloc(PANEL_BYTES);
+    if (keyboard) {
+        for (int y = 0; y < 1080; y++)
+            memcpy(keyboard + y * 1920, pixels + y * SIDE, 1920 * 4);
+        ID3D11Texture2D_AddRef(texture);
+        if (atlas)
+            ID3D11Texture2D_Release(atlas);
+        atlas = texture;
+        last_style = style;
+    }
+    ReleaseSRWLockExclusive(&panel_lock);
+}
+
+static void WINAPI bind_views(ID3D11DeviceContext4 *ctx, UINT start, UINT count,
+                              ID3D11ShaderResourceView *const *views) {
+    DWORD now = GetTickCount();
+    if (views && now - checked >= 100 && TryAcquireSRWLockExclusive(&panel_lock)) {
+        for (UINT i = 0; atlas && i < count; i++) {
+            if (!views[i])
+                continue;
+            ID3D11Resource *res = NULL;
+            ID3D11ShaderResourceView_GetResource(views[i], &res);
+            if (!res)
+                continue;
+            BOOL is_panel = res == (ID3D11Resource *)atlas;
+            ID3D11Resource_Release(res);
+            if (!is_panel)
+                continue;
+            checked = now;
+            int style = current_style();
+            if (style != last_style) {
+                uint32_t *panel = malloc(PANEL_BYTES);
+                if (panel) {
+                    memcpy(panel, keyboard, PANEL_BYTES);
+                    if (style >= 0) {
+                        help_art(panel, style, 1920);
+                        draw(panel, &prompts[0], style, 1920);
+                        draw(panel, &prompts[1], style, 1920);
+                    }
+                    D3D11_BOX region = {0, 0, 0, 1920, 1080, 1};
+                    ctx_original->UpdateSubresource(ctx, (ID3D11Resource *)atlas, 0, &region, panel,
+                                                    1920 * 4, 0);
+                    free(panel);
+                    last_style = style;
+                }
+            }
+            break;
+        }
+        ReleaseSRWLockExclusive(&panel_lock);
+    }
+    ctx_original->PSSetShaderResources(ctx, start, count, views);
+}
 static ID3D11Device5Vtbl methods;
 static ID3D11Device5Vtbl *original;
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -97,6 +239,8 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
                                      const D3D11_SUBRESOURCE_DATA *data, ID3D11Texture2D **out) {
     uint32_t *copy = NULL;
     D3D11_SUBRESOURCE_DATA changed;
+    int use_deck = deck;
+    BOOL is_help = FALSE;
     if (out && desc && desc->Width == SIDE && desc->Height == SIDE &&
         desc->Format == DXGI_FORMAT_B8G8R8A8_UNORM && desc->ArraySize == 1 &&
         desc->MipLevels == 1 && data && data->pSysMem && data->SysMemPitch == SIDE * 4) {
@@ -104,6 +248,10 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
             if (!matches(data->pSysMem, &prompts[i]))
                 continue;
             if (!copy) {
+                is_help = input_slot && i == 0 && matches(data->pSysMem, &prompts[1]);
+                use_deck = current_style();
+                if (use_deck < 0)
+                    break;
                 size_t bytes = SIDE * SIDE * sizeof *copy;
                 copy = malloc(bytes);
                 if (!copy)
@@ -111,11 +259,17 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
                 memcpy(copy, data->pSysMem, bytes);
                 changed = *data;
                 changed.pSysMem = copy;
+                // Only replace the English Help panel if both English
+                // footer keys match and our View shortcuts are loaded.
+                if (is_help)
+                    help_art(copy, use_deck, SIDE);
             }
-            draw(copy, &prompts[i]);
+            draw(copy, &prompts[i], use_deck, SIDE);
         }
     }
     HRESULT hr = original->CreateTexture2D(device, desc, copy ? &changed : data, out);
+    if (is_help && SUCCEEDED(hr) && *out && desc->Usage == D3D11_USAGE_DEFAULT && ctx_original)
+        remember_panel(*out, data->pSysMem, use_deck);
     free(copy);
     return hr;
 }
@@ -154,6 +308,26 @@ HRESULT WINAPI D3D11CreateDevice(IDXGIAdapter *adapter, D3D_DRIVER_TYPE type, HM
                 deck = 0;
             if (style && !strcmp(style, "deck"))
                 deck = 1;
+            HMODULE pad = GetModuleHandleW(L"xinput1_4.dll");
+            if (pad)
+                input_slot = (ActivePad)GetProcAddress(pad, "ACActivePad");
+            if (input_slot) {
+                ID3D11DeviceContext *base = NULL;
+                ID3D11Device5_GetImmediateContext(v5, &base);
+                ID3D11DeviceContext4 *ctx = NULL;
+                if (base && SUCCEEDED(ID3D11DeviceContext_QueryInterface(
+                                base, &IID_ID3D11DeviceContext4, (void **)&ctx))) {
+                    if ((void *)base == (void *)ctx) {
+                        ctx_original = ctx->lpVtbl;
+                        ctx_methods = *ctx_original;
+                        ctx_methods.PSSetShaderResources = bind_views;
+                        ctx->lpVtbl = &ctx_methods;
+                    }
+                    ID3D11DeviceContext4_Release(ctx);
+                }
+                if (base)
+                    ID3D11DeviceContext_Release(base);
+            }
             original = v5->lpVtbl;
             methods = *original;
             methods.CreateTexture2D = create_texture;

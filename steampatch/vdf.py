@@ -631,7 +631,7 @@ def set_app_value(
         return True
 
     start, open_index, close_index = app_block
-    value_pattern = re.compile(r'([ \t]*)"' + re.escape(key) + r'"[ \t]*"[^"\n]*"')
+    value_pattern = re.compile(r'([ \t]*)"' + re.escape(key) + r'"[ \t]*"(?:[^"\\\n]|\\.)*"')
     value_match = value_pattern.search(text, open_index, close_index)
     if value_match:
         replacement = f'{value_match.group(1)}"{key}"\t\t"{_escape(value)}"'
@@ -664,7 +664,7 @@ def remove_app_value(
     if app_block is None:
         return False
     start, open_index, close_index = app_block
-    value_pattern = re.compile(r'[ \t]*"' + re.escape(key) + r'"[ \t]*"[^"\n]*"\r?\n?')
+    value_pattern = re.compile(r'[ \t]*"' + re.escape(key) + r'"[ \t]*"(?:[^"\\\n]|\\.)*"\r?\n?')
     match = value_pattern.search(text, open_index, close_index)
     if not match:
         return False

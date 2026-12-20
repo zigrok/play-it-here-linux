@@ -83,7 +83,9 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-PROMPTS_SHA256 = "2b74b43aaf71f378f885e7cec7523aaf443b3414c016acc8ee75da5a7a13c1f0"
+INPUT_SHA256 = "e755da856cef3e42c503f5dab101b1dcd83cb82fa6c4d5da703c0068c960ee91"
+PROMPTS_SHA256 = "7be04b802a5e6a31cadabd44f1a2ce755d6927efbe3414cec9d0078f98088c64"
+SMOOTH_SHA256 = "2b74b43aaf71f378f885e7cec7523aaf443b3414c016acc8ee75da5a7a13c1f0"
 LEGACY_PROMPTS_SHA256 = "d82434abdf298870d2bae8491f7a4f0fed3982dd7e891ce95319e79528a478f4"
 GAME_SHA256 = "df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef"
 
@@ -110,7 +112,7 @@ class _ControllerPrompts(InstallFile):
         target = root / self.relative_path
         if target.is_symlink():
             return CheckResult("blocked", "Refusing to replace a linked D3D11 override")
-        if target.is_file() and sha256_file(str(target)) == LEGACY_PROMPTS_SHA256:
+        if target.is_file() and sha256_file(str(target)) in (LEGACY_PROMPTS_SHA256, SMOOTH_SHA256):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid controller prompt update")
             result = CheckResult("ready", "would upgrade the original controller prompt DLL")
@@ -121,8 +123,74 @@ class _ControllerPrompts(InstallFile):
         return result
 
 
+class _ControllerInput(InstallFile):
+    requires_steam_closed = False
+
+    def __init__(self):
+        super().__init__(
+            "xinput1_4.dll", sha256=INPUT_SHA256,
+            source_path=str(ASSET_DIR / "xinput1_4.dll"),
+            title="Enable View shortcuts and controller detection",
+        )
+
+    def check(self, ctx: ActionContext) -> CheckResult:
+        root = Path(ctx.game.install_path)
+        for path in root.iterdir():
+            if path.name.lower() == self.relative_path and (
+                path.is_symlink() or path.name != self.relative_path or not path.is_file()
+            ):
+                return CheckResult("blocked", "Existing XInput override needs manual review")
+        result = super().check(ctx)
+        if result.status == "ready" and ctx.steam.game_running(ctx.game):
+            return CheckResult("blocked", "Close the game and launcher before installing shortcuts")
+        return result
+
+
+class _GameOverrides(SetLaunchEnvironment):
+    """Merge only known ANONYMOUS;CODE overrides, preserving other options."""
+
+    def _combine(self, current):
+        if current and current.count(f"{self.key}=") > 1:
+            return None
+        existing = self._existing(current)
+        if not existing:
+            return None if existing == "" else super()._merged(current)
+        allowed = {"xaudio2_9=n,b", "mfreadwrite=n,b", "xinput1_4=n,b"}
+        parts = existing.split(";")
+        if not set(parts) <= allowed:
+            return None
+        for item in self.value.split(";"):
+            if item not in parts:
+                parts.append(item)
+        combined = ";".join(parts)
+        if combined == existing:
+            return current
+        for quote in ('"', "'", ""):
+            old = f"{self.key}={quote}{existing}{quote}"
+            if old in current:
+                return current.replace(old, f'{self.key}="{combined}"', 1)
+        return None
+
+    def check(self, ctx: ActionContext) -> CheckResult:
+        if ctx.steam.localconfig_path is None:
+            return super().check(ctx)
+        current = ctx.steam.launch_options_for(ctx.game.appid)
+        merged = self._combine(current)
+        if merged is None:
+            return CheckResult("blocked", "Unrecognized WINEDLLOVERRIDES, merge manually")
+        if merged == current:
+            return CheckResult("applied", f"Already enabled: {self.value}")
+        return CheckResult("ready", f"Would enable {self.value} and preserve existing fixes")
+
+    def _merged(self, current):
+        merged = self._combine(current)
+        if merged is None:
+            raise RuntimeError("Steam DLL overrides changed during apply")
+        return merged
+
+
 def _dll_overrides(value: str) -> SetLaunchEnvironment:
-    return SetLaunchEnvironment(
+    return _GameOverrides(
         "WINEDLLOVERRIDES",
         value,
         title=f"Enable native DLL overrides: {value}",
@@ -142,6 +210,9 @@ register(
         version=1,
         default_variant="default",
         variants={
+            "controller-help": lambda: [
+                _ControllerPrompts(), _ControllerInput(), _dll_overrides("xinput1_4=n,b"),
+            ],
             "controller-prompts": lambda: [_ControllerPrompts()],
             "default": lambda: [
                 _GameProton(),

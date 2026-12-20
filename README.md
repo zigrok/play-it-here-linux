@@ -97,6 +97,9 @@ steampatch fix 2291020 --restart-steam
 
 # Optional English menu prompts for Xbox and Steam Deck (Proton/DXVK)
 steampatch fix 2291020 --variant controller-prompts
+
+# Or include the interactive Help diagram and View shortcuts
+steampatch fix 2291020 --variant controller-help --restart-steam
 ```
 
 ## Commands

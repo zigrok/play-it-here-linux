@@ -65,3 +65,16 @@ class ControllerPromptTests(unittest.TestCase):
             other.write_bytes(b"another mod")
             self.assertEqual(self.action.check(self.ctx).status, "blocked")
             other.unlink()
+
+    def test_help_preserves_existing_overrides(self):
+        _, action, overrides = self.profile.actions("controller-help")
+        self.assertEqual(action.check(self.ctx).status, "ready")
+        base = 'PROTON_LOG=1 WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b" %command%'
+        expected = base.replace('mfreadwrite=n,b', 'mfreadwrite=n,b;xinput1_4=n,b')
+        self.assertEqual(overrides._merged(base), expected)
+        self.assertEqual(overrides._merged(expected), expected)
+        self.assertEqual(self.profile.actions()[-1]._merged(expected), expected)
+        with self.assertRaises(RuntimeError):
+            overrides._merged('WINEDLLOVERRIDES="xinput1_4=b" %command%')
+        (self.root / "XInput1_4.dll").write_bytes(b"other")
+        self.assertEqual(action.check(self.ctx).status, "blocked")

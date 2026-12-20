@@ -29,7 +29,8 @@ The shim's game-layout and worker hooks are guarded against the inspected
 guarded optimization/hook paths should be reviewed before being relied on.
 
 See [THIRD_PARTY.md](../THIRD_PARTY.md) for licenses.
-## ANONYMOUS;CODE menu prompts
+
+## ANONYMOUS;CODE menu prompts and controller Help
 
 The optional controller-prompts variant uses a 32-bit D3D11 proxy. Build
 from the repository root with LLVM-MinGW 20261215 (UCRT), Python 3,
@@ -38,18 +39,41 @@ rsvg-convert and ffmpeg on PATH. The generator rasterizes ac-buttons.svg at
 The DLL embeds the resulting artwork. Players need no extra dependencies.
 
 ```sh
+set -e
 headers=$(mktemp -d)
-python3 tools/render-buttons.py > "$headers/ac-buttons.h" &&
+root=$PWD
+dest=steampatch/assets/anonymous-code
+python3 tools/render-buttons.py > "$headers/ac-buttons.h"
+python3 tools/render-help.py "$headers"
+(cd "$headers" && i686-w64-mingw32-windres "$root/tools/ac-help.rc" -O coff -o help.o)
 i686-w64-mingw32-clang -I"$headers" -O2 -Wall -Wextra -Werror -shared -s \
   -Wl,--kill-at,--no-insert-timestamp tools/ac-prompts.c tools/ac-prompts.def \
-  -ldxguid -o steampatch/assets/anonymous-code/d3d11.dll
-sha256sum steampatch/assets/anonymous-code/d3d11.dll
+  "$headers/help.o" -ldxguid -o "$dest/d3d11.dll"
+i686-w64-mingw32-clang -O2 -Wall -Wextra -Werror -shared -s \
+  -Wl,--kill-at,--no-insert-timestamp tools/ac-input.c tools/ac-input.def \
+  -o "$dest/xinput1_4.dll"
+sha256sum "$dest/d3d11.dll" "$dest/xinput1_4.dll"
 ```
 
-Update PROMPTS_SHA256 if the binary changes. This proxy only exports the
-entry point imported by this game. It loads Proton's system D3D11 and uses
-a private copy of the first unified DXVK device's method table to customize
-CreateTexture2D. A matching upload temporarily needs 64 MiB for a private copy.
+Use Noto Sans for the English Help lettering. Inspect deck.png and xbox.png
+in the temporary build directory. The build embeds the run-length encoded
+panels as Windows resources. Update PROMPTS_SHA256 and INPUT_SHA256 if the
+binaries change. Neither proxy is a general-purpose replacement DLL.
+
+The D3D11 proxy loads Proton's system DXVK. It uses a private copy of the
+first unified device's method table to customize CreateTexture2D. A matching
+upload temporarily needs 64 MiB for a private copy. With controller-help,
+the immediate context also checks shader resource bindings for the cached
+Help atlas. It keeps the last Help texture and the original 1920×1080
+keyboard panel for switching while the page is open. The panel is updated
+only when its input style changes. Other prompts use the style at upload.
+
+The input DLL forwards ordinals 2 and 3 to Proton's system XInput 1.3.
+It tracks the last active slot and checks keyboard/mouse timing. The graphics
+DLL uses the game's Steam Input v006 interface to resolve that slot, with
+manual style overrides available. Test a View tap, a View chord, keyboard
+navigation, and a device swap. Confirm that nothing is written to a save slot.
+
 The original upload is used if allocation fails. Each keycap has its own
 position and fingerprint. Check the English Config, Help, legal, Tips, Load,
 Save and Auto Load screens after changes. Keep other D3D11 proxies separate.
