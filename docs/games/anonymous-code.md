@@ -8,7 +8,7 @@
 | Build ID tested | `12151712` |
 | `game.exe` SHA-256 | `df373c4d6e1e050e8ad36bf1842cf7620818da5687a70f9d0bb4daa450a2f4ef` |
 | Profile | `anonymous-code` v1, variants `default`, `audio-only`, `video-only` |
-| Runtime | Proton Experimental 11.0-100 (pinned) |
+| Runtime | Proton Experimental preferred, Proton 11.0 supported as fallback |
 
 ## Symptom
 
@@ -80,7 +80,7 @@ steampatch fix 2291020 --variant video-only
 * `AC/mfreadwrite.dll` — the game-local Media Foundation shim
   (`sha256 40d07c64…`).
 * `WINEDLLOVERRIDES="xaudio2_9=n,b;mfreadwrite=n,b"` in Steam launch options.
-* `CompatToolMapping` for app 2291020 pinned to `proton_experimental`.
+* `CompatToolMapping` for app 2291020 pinned to `proton_experimental` if installed, otherwise `proton_11` (Steam Deck with Proton 11.0).
 
 No game executable, save, or movie file is modified. The two DLLs are added
 beside `game.exe`; a revert removes them if they did not exist before.

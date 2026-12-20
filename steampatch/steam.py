@@ -481,7 +481,7 @@ class SteamInstall:
     # -- processes ---------------------------------------------------------
 
     def steam_running(self) -> bool:
-        return _process_matches(lambda cmdline, comm: comm in ("steam", "steamwebhelper") or "/steam" in cmdline)
+        return _process_matches(lambda cmdline, comm: comm in ("steam", "steamwebhelper"))
 
     def game_running(self, game: SteamGame) -> bool:
         install = os.path.abspath(game.install_path)

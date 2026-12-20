@@ -16,6 +16,7 @@ from steampatch.actions import (
     sha256_bytes,
 )
 from steampatch.steam import SteamInstall
+from steampatch.profiles.anonymous_code import _GameProton
 
 
 APP_MANIFEST = '''"AppState"
@@ -89,6 +90,22 @@ class SetCompatToolTests(unittest.TestCase):
         self.env.stop()
         shutil.rmtree(self.root)
         shutil.rmtree(Path(self.state_dir).parent, ignore_errors=True)
+
+    def test_anonymous_code_proton_selection(self):
+        common = self.root / "steamapps" / "common"
+        stable = common / "Proton 11.0"
+        stable.mkdir()
+        ctx = ActionContext(steam=self.steam, game=self.game, tx=mock.Mock())
+        action = _GameProton()
+        self.assertEqual(action.check(ctx).status, "ready")
+        self.assertEqual(action.tool_name, "proton_experimental")
+        shutil.rmtree(common / "Proton - Experimental")
+        self.assertEqual(action.check(ctx).status, "ready")
+        action.apply(ctx)
+        self.assertEqual(self.steam.compat_tool_for(self.game.appid)["name"], "proton_11")
+        self.assertEqual(action.check(ctx).status, "applied")
+        stable.rmdir()
+        self.assertEqual(action.check(ctx).status, "blocked")
 
     def test_writes_global_config_and_migrates_localconfig(self):
         tx = state.Transaction(

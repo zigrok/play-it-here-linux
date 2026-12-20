@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 from typing import List
 
-from ..actions import InstallFile, SetCompatTool, SetLaunchEnvironment
+from ..actions import ActionContext, CheckResult, InstallFile, SetCompatTool, SetLaunchEnvironment
 from ..steam import SteamGame
 from . import Profile, register
 
@@ -66,11 +66,21 @@ def _media_shim() -> InstallFile:
     )
 
 
-def _compat() -> SetCompatTool:
-    return SetCompatTool(
-        "proton_experimental",
-        title="Run ANONYMOUS;CODE through Proton Experimental",
-    )
+class _GameProton(SetCompatTool):
+    def __init__(self):
+        super().__init__(
+            "proton_experimental",
+            title="Run ANONYMOUS;CODE through Proton Experimental or Proton 11",
+        )
+
+    def check(self, ctx: ActionContext) -> CheckResult:
+        # Re-evaluate on each preflight, including the one after Steam exits.
+        self.tool_name = "proton_experimental"
+        if not ctx.steam.compat_tool_available(self.tool_name):
+            if not ctx.steam.compat_tool_available("proton_11"):
+                return CheckResult("blocked", "Install Proton Experimental or Proton 11")
+            self.tool_name = "proton_11"
+        return super().check(ctx)
 
 
 def _dll_overrides(value: str) -> SetLaunchEnvironment:
@@ -95,18 +105,18 @@ register(
         default_variant="default",
         variants={
             "default": lambda: [
-                _compat(),
+                _GameProton(),
                 _xaudio2(),
                 _media_shim(),
                 _dll_overrides("xaudio2_9=n,b;mfreadwrite=n,b"),
             ],
             "audio-only": lambda: [
-                _compat(),
+                _GameProton(),
                 _xaudio2(),
                 _dll_overrides("xaudio2_9=n,b"),
             ],
             "video-only": lambda: [
-                _compat(),
+                _GameProton(),
                 _media_shim(),
                 _dll_overrides("mfreadwrite=n,b"),
             ],
