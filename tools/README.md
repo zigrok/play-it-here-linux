@@ -88,3 +88,14 @@ directions, View and F5, apply and back, then verify the live client size
 and the saved preset after restarting. The input proxy runs window changes on
 a worker thread to keep synchronous window messages outside the input lock.
 Keep LAUNCH_SHA256 in sync with ac-launch.py.
+
+The Config shoulder queue in `ac-tabs.h` uses the caption to acknowledge
+native page changes. A missed press gets one Q/E retry after 500 ms. Run
+the standalone navigation test from the repository root with a C11 compiler.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror tests/ac-tabs.c -o /tmp/ac-tabs && /tmp/ac-tabs
+```
+
+In game, start on Text and tap R1 three times quickly to reach Display.
+Apply a window size and cycle back through Voice, Sound and Text with L1.

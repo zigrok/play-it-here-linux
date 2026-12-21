@@ -85,7 +85,8 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-INPUT_SHA256 = "10d40a0bd9a70c72b2b8d265678920b6530621c7d1dd9911c93180e0919c0d69"
+INPUT_SHA256 = "8929ba34bbf8b0687a394a00099e060d330a037a75f22e4997a859ec748a7e27"
+LIVE_INPUT_SHA256 = "10d40a0bd9a70c72b2b8d265678920b6530621c7d1dd9911c93180e0919c0d69"
 TAB_INPUT_SHA256 = "fb2826989c68ed9b85c78b424a2a6af66f7270796b19a7e861de7b286a5ef508"
 FOOTER_INPUT_SHA256 = "239d51b132a203416be90864f48ee211b3647e8fefed2fa42a24178e76bd032f"
 PROMPTS_SHA256 = "48da00134b5fa5a7ae908fb0634a7e25c6d41a0518f0d2ce4dc994b6c2b07d74"
@@ -153,7 +154,7 @@ class _ControllerInput(InstallFile):
                 return CheckResult("blocked", "Existing XInput override needs manual review")
         target = root / self.relative_path
         if target.is_file() and sha256_file(str(target)) in (
-            OLD_INPUT_SHA256, FOOTER_INPUT_SHA256, TAB_INPUT_SHA256,
+            OLD_INPUT_SHA256, FOOTER_INPUT_SHA256, TAB_INPUT_SHA256, LIVE_INPUT_SHA256,
         ):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid XInput update")

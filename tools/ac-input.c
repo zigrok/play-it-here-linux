@@ -5,6 +5,7 @@
 #include <string.h>
 #include <windows.h>
 #include <xinput.h>
+#include "ac-tabs.h"
 
 typedef DWORD(WINAPI *GetState)(DWORD, XINPUT_STATE *);
 typedef DWORD(WINAPI *SetState)(DWORD, XINPUT_VIBRATION *);
@@ -31,6 +32,7 @@ typedef struct {
     WORD previous, swallowed, key;
     DWORD packet, exit_start, tap_until;
     BOOL chord;
+    Tabs tabs;
     XINPUT_GAMEPAD output;
 } Pad;
 static Pad pads[4];
@@ -257,32 +259,39 @@ static void translate(Pad *p, XINPUT_STATE *state, DWORD now) {
     WORD view = XINPUT_GAMEPAD_BACK;
     WORD pressed = raw & ~p->previous;
     WORD other = raw & ~view;
-    // The native tabs wrap 1 -> 2 -> 3 -> 1. Pause at either end
-    // for Display. Forward a shoulder only when the game must also turn.
     if (saved >= 0 && now - config_tick < 200) {
         WORD left = XINPUT_GAMEPAD_LEFT_SHOULDER;
         WORD right = XINPUT_GAMEPAD_RIGHT_SHOULDER;
-        WORD step = pressed & (left | right);
-        BOOL open = selection >= 0;
-        BOOL edge = (native_page == 1 && step == left) || (native_page == 3 && step == right);
-        if (open || edge || (pressed & view)) {
+        WORD shoulders = left | right;
+        WORD step = pressed & shoulders;
+        int direction = step == left ? -1 : step == right ? 1 : 0;
+        if (pressed & (view | XINPUT_GAMEPAD_B))
+            p->tabs = (Tabs){0};
+        enum TabAction action = tab_step(&p->tabs, now, native_page, selection >= 0, direction);
+        if (selection >= 0 || action != TAB_IDLE || (raw & (view | shoulders))) {
             WORD forward = 0;
-            if (open && step) {
+            p->key = 0;
+            if (action == TAB_SHOW)
+                display_action(view);
+            else if (action == TAB_IDLE)
+                display_action(pressed);
+            else {
                 selection = -1;
-                if (edge || native_page == 2)
-                    forward = step;
-            } else {
-                display_action(open ? pressed : view);
+                if (action == TAB_LEFT || action == TAB_RIGHT)
+                    forward = action == TAB_LEFT ? left : right;
+                if (action == TAB_Q || action == TAB_E)
+                    p->key = action == TAB_Q ? 'Q' : 'E';
             }
             p->chord = TRUE;
             p->tap_until = p->exit_start = 0;
-            p->swallowed = raw & ~forward;
+            p->swallowed = raw;
             memset(&state->Gamepad, 0, sizeof state->Gamepad);
             state->Gamepad.wButtons = forward;
             p->previous = raw;
-            p->key = 0;
             goto output;
         }
+    } else {
+        p->tabs = (Tabs){0};
     }
     if (pressed & view) {
         p->chord = FALSE;
