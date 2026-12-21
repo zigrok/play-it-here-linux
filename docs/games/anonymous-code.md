@@ -156,7 +156,8 @@ This option includes controller Help and needs Python 3 in Steam's environment.
 
 Steam starts the game directly. In English Config, Display is the fourth
 tab (monitor icon). Press L1/LB once from Text, or R1/RB once from Voice.
-The shoulder buttons cycle through all four tabs. Direct launch shortens
+The shoulder buttons cycle through all four tabs. Display fades in and
+out and uses the game's tab sound when cycling. Direct launch shortens
 the two Config page waits from 16 frames each to one frame each on the
 supported build. This changes the loaded menu script only while the game
 is running. View also opens Display

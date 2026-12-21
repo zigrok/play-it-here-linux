@@ -20,14 +20,16 @@ int main(void) {
             int current = display ? 4 : page;
             int expected = (current + direction + 3) % 4 + 1;
             transitions++;
-            display = a == TAB_SHOW;
+            display = tabs.entering;
             if (a == TAB_Q || a == TAB_E) {
                 target = a == TAB_E ? page % 3 + 1 : (page + 1) % 3 + 1;
-                CHECK(target == expected);
+                // Every step must request exactly one real native change,
+                // even both entries to Display (drawn over Sound).
+                CHECK(display == (expected == 4));
+                CHECK(target == (display ? 2 : expected));
                 due = now + 400;
             } else {
-                CHECK(a == TAB_SHOW || a == TAB_HIDE);
-                CHECK((display ? 4 : page) == expected);
+                CHECK(0);
             }
         }
         CHECK(transitions == 4 && page == 1 && !display);

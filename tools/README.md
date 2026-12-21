@@ -107,3 +107,11 @@ It checks the VM layout, source, names, literal tables and both instruction
 sequences before shortening either wait. Both counts are in script frames.
 An unrecognized layout retains the original timing. Test first entry,
 reopening Config, Q/E and rapid shoulder presses, including reversals.
+
+When cycling, Display draws over Sound. Text and Voice can both transition
+to and from Sound with one native page command, so each step plays the
+game's own effect at the configured volume. View and F5 remain direct
+shortcuts. The footer shader ignores vertex tint, so the graphics proxy
+scales the Display sprites' alpha in unused atlas space for 150 ms. Check
+both directions for a flash of the underlying page, then press B to verify
+the page that opened Display is restored.

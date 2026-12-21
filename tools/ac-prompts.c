@@ -312,6 +312,72 @@ static void tint_mask(uint32_t *pixels, int dest, int u, int v, int w, int h, ui
         }
 }
 
+// The menu's footer shader ignores vertex tint. Keep an unmodified copy of
+// the Display sprites, and fade their alpha in a spare part of the atlas.
+// Only update during a transition. Other Config pages never sample this area.
+enum { FADE_X = 1600, FADE_W = 1080, FADE_H = 784, BAR_Y = SHEET_Y + 800, FADE_MS = 150 };
+static uint32_t *fade_pixels, *fade_buffer;
+static int display_row, last_alpha = -1;
+static DWORD fade_start, last_draw;
+static BOOL showing;
+static float start_opacity, opacity;
+
+static void fade_init(const uint32_t *pixels) {
+    const size_t bytes = (FADE_W * FADE_H + 1600 * 68) * sizeof(uint32_t);
+    if (!fade_pixels)
+        fade_pixels = malloc(bytes);
+    if (!fade_buffer)
+        fade_buffer = malloc(bytes);
+    if (!fade_pixels || !fade_buffer)
+        return;
+    for (int y = 0; y < FADE_H; y++)
+        memcpy(fade_pixels + y * FADE_W, pixels + (SHEET_Y + y) * SIDE, FADE_W * 4);
+    for (int y = 0; y < 68; y++)
+        memcpy(fade_pixels + FADE_W * FADE_H + y * 1600, pixels + (1754 + y) * SIDE + 1, 1600 * 4);
+    last_alpha = -1;
+    last_draw = 0;
+}
+static void fade_upload(ID3D11DeviceContext4 *ctx, int alpha) {
+    if (last_alpha == alpha)
+        return;
+    last_alpha = alpha;
+    for (int i = 0; i < FADE_W * FADE_H + 1600 * 68; i++) {
+        uint32_t c = fade_pixels[i];
+        fade_buffer[i] = (c & 0xffffff) | ((((c >> 24) * alpha + 127) / 255) << 24);
+    }
+    D3D11_BOX sheet = {FADE_X, SHEET_Y, 0, FADE_X + FADE_W, SHEET_Y + FADE_H, 1};
+    D3D11_BOX bar = {FADE_X, BAR_Y, 0, FADE_X + 1600, BAR_Y + 68, 1};
+    ctx_original->UpdateSubresource(ctx, (ID3D11Resource *)config_atlas, 0, &sheet, fade_buffer,
+                                    FADE_W * 4, 0);
+    ctx_original->UpdateSubresource(ctx, (ID3D11Resource *)config_atlas, 0, &bar,
+                                    fade_buffer + FADE_W * FADE_H, 1600 * 4, 0);
+}
+
+// Keep Display visible over the outgoing Sound animation, including when
+// the user reverses direction before a transition has finished.
+static int fade_state(int row) {
+    if (row < 0 || !fade_pixels || !fade_buffer)
+        return row;
+    DWORD now = GetTickCount();
+    if (!last_draw || now - last_draw > 350) {
+        opacity = start_opacity = 0;
+        showing = FALSE;
+        display_row = 0;
+    }
+    last_draw = now;
+    if (showing != !!row) {
+        fade_start = now;
+        showing = !!row;
+        start_opacity = opacity;
+    }
+    float t = min(now - fade_start, FADE_MS) / (float)FADE_MS;
+    t = t * t * (3 - 2 * t);
+    opacity = start_opacity + ((showing ? 1.f : 0.f) - start_opacity) * t;
+    if (row || !opacity)
+        display_row = row;
+    return display_row;
+}
+
 static void display_page(ID3D11DeviceContext4 *ctx) {
     const int x = 150, y = 722;
     const uint32_t white = 0xffffffff;
@@ -333,11 +399,17 @@ static void display_page(ID3D11DeviceContext4 *ctx) {
     sprite(ctx, x - 50, y - 50, state ? 100 : 0, SHEET_Y, 100, 100, white);
     if (state) {
         int index = state - 1, selected = index % 4, saved = index / 4 % 4, message = index / 16;
-        sprite(ctx, 810, 132, 244, SHEET_Y, 480, 92, white);
-        sprite(ctx, 595 - 40 * selected, 254 + 96 * selected, 1, 1754, 1600, 68, white);
-        sprite(ctx, 465, 246, 0, SHEET_Y + 100, 1080, 408, white);
-        sprite(ctx, 1550 - 40 * saved, 249 + 96 * saved, 0, SHEET_Y + 710, 160, 70, white);
-        sprite(ctx, 530, 680, 0, SHEET_Y + 496 + 72 * message, 1040, 70, white);
+        int xoff = 0, bar_x = 1, bar_y = 1754;
+        if (fade_pixels && fade_buffer && opacity < 1.f) {
+            fade_upload(ctx, (int)(opacity * 255 + .5f));
+            xoff = bar_x = FADE_X;
+            bar_y = BAR_Y;
+        }
+        sprite(ctx, 810, 132, xoff + 244, SHEET_Y, 480, 92, white);
+        sprite(ctx, 595 - 40 * selected, 254 + 96 * selected, bar_x, bar_y, 1600, 68, white);
+        sprite(ctx, 465, 246, xoff, SHEET_Y + 100, 1080, 408, white);
+        sprite(ctx, 1550 - 40 * saved, 249 + 96 * saved, xoff, SHEET_Y + 710, 160, 70, white);
+        sprite(ctx, 530, 680, xoff, SHEET_Y + 496 + 72 * message, 1040, 70, white);
     }
     sprite(ctx, 822, 1030, 0, SHEET_Y + 792 + (style * 2 + !!state) * 44, 1070, 44, white);
 }
@@ -370,7 +442,7 @@ static void WINAPI config_draw(ID3D11DeviceContext4 *ctx, UINT count, UINT start
     // The rotating text, sound and voice captions uniquely identify each page.
     if (u == 3321 && (v == 445 || v == 1 || v == 230)) {
         int page = v == 445 ? 1 : v == 1 ? 2 : 3;
-        state = config_input(page);
+        state = fade_state(config_input(page));
         in_config = state >= 0;
         if (state > 0)
             return;
@@ -461,6 +533,7 @@ static HRESULT WINAPI create_texture(ID3D11Device5 *device, const D3D11_TEXTURE2
         if (config_atlas)
             ID3D11Texture2D_Release(config_atlas);
         config_atlas = *out;
+        fade_init(copy);
         in_config = FALSE;
         ReleaseSRWLockExclusive(&panel_lock);
     }

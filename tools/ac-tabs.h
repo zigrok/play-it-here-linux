@@ -1,12 +1,13 @@
 // Controller page changes for English Config. The fourth page is drawn over
-// a native page, which can be any of Text (1), Sound (2) or Voice (3).
+// Sound (2) when cycling. Both neighbors (Text and Voice) can then enter
+// and leave Display with a real page event and the game's own sound effect.
 typedef struct {
     int steps[8], head, count;
-    int from, direction, retry;
+    int from, direction, retry, entering;
     unsigned sent, last_poll;
 } Tabs;
 
-enum TabAction { TAB_IDLE, TAB_SHOW, TAB_HIDE, TAB_LEFT, TAB_RIGHT, TAB_Q, TAB_E };
+enum TabAction { TAB_IDLE, TAB_HIDE, TAB_LEFT, TAB_RIGHT, TAB_Q, TAB_E };
 
 static enum TabAction tab_step(Tabs *t, unsigned now, int page, int display, int press) {
     if (now - t->last_poll > 200)
@@ -41,8 +42,9 @@ static enum TabAction tab_step(Tabs *t, unsigned now, int page, int display, int
         int target = ((display ? 4 : page) + step + 3) % 4 + 1;
         t->head = (t->head + 1) % 8;
         t->count--;
-        if (target == 4)
-            return TAB_SHOW;
+        t->entering = target == 4;
+        if (t->entering)
+            target = 2;
         if (target == page)
             return TAB_HIDE;
         t->from = page;

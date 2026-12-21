@@ -51,7 +51,7 @@ static BOOL focused(void) {
 static DWORD config_tick, notice_until;
 static int selection = -1, saved = -1, notice;
 static WORD old_keys;
-static int native_page;
+static int native_page, display_origin;
 
 static BOOL persist_display(int choice) {
     WCHAR file[MAX_PATH];
@@ -138,7 +138,8 @@ static DWORD WINAPI apply_display(void *unused) {
         for (int attempt = 0; attempt < 10; attempt++) {
             Sleep(60);
             if (IsWindowVisible(w) && !IsIconic(w) && GetClientRect(w, &client) &&
-                abs(client.right - expectedWidth) <= 2 && abs(client.bottom - expectedHeight) <= 2 &&
+                abs(client.right - expectedWidth) <= 2 &&
+                abs(client.bottom - expectedHeight) <= 2 &&
                 MonitorFromWindow(w, MONITOR_DEFAULTTONULL) != NULL) {
                 ok = persist_display(choice);
                 break;
@@ -203,7 +204,8 @@ int WINAPI ACConfig(int page) {
     }
     if (!config_tick || now - config_tick > 350)
         quick_tabs();
-    if (now - config_tick > 350 || page != native_page) {
+    if (now - config_tick > 350 || (page != native_page && !(display_origin && page == 2))) {
+        display_origin = 0;
         selection = -1;
         notice = 0;
     }
@@ -221,6 +223,8 @@ int WINAPI ACConfig(int page) {
             keys |= XINPUT_GAMEPAD_B;
     }
     display_action(keys & ~old_keys);
+    if (selection < 0)
+        display_origin = 0;
     old_keys = keys;
     int message = (notice && (LONG)(notice_until - now) > 0) ? notice - 4 : 0;
     int row = selection < 0 ? 0 : 1 + selection + 4 * saved + 16 * message;
@@ -270,16 +274,25 @@ static void translate(Pad *p, XINPUT_STATE *state, DWORD now) {
         int direction = step == left ? -1 : step == right ? 1 : 0;
         if (pressed & (view | XINPUT_GAMEPAD_B))
             p->tabs = (Tabs){0};
+        // Back returns to the tab that opened Display, even though Sound
+        // provided the native transition behind the custom artwork.
+        if (selection >= 0 && display_origin && native_page == 2 && (pressed & XINPUT_GAMEPAD_B))
+            direction = display_origin == 1 ? 1 : -1;
         enum TabAction action = tab_step(&p->tabs, now, native_page, selection >= 0, direction);
         if (selection >= 0 || action != TAB_IDLE || (raw & (view | shoulders))) {
             WORD forward = 0;
             p->key = 0;
-            if (action == TAB_SHOW)
-                display_action(view);
-            else if (action == TAB_IDLE)
+            if (action == TAB_IDLE) {
                 display_action(pressed);
-            else {
-                selection = -1;
+            } else {
+                if (p->tabs.entering && p->tabs.from) {
+                    if (selection < 0) {
+                        display_origin = native_page;
+                        display_action(view);
+                    }
+                } else if (!display_origin || action == TAB_HIDE) {
+                    selection = -1;
+                }
                 if (action == TAB_LEFT || action == TAB_RIGHT)
                     forward = action == TAB_LEFT ? left : right;
                 if (action == TAB_Q || action == TAB_E)
