@@ -44,42 +44,130 @@ static BOOL focused(void) {
 }
 
 // The graphics proxy signals a visible Config footer. Never take controller
-// navigation outside that menu. Changes are consumed by ac-launch.py on boot.
+// navigation outside that menu. The launcher also reads the saved mode on boot.
 static DWORD config_tick, notice_until;
 static int selection = -1, saved = -1, notice;
 static WORD old_keys;
 static int native_page;
 
-static void save_display(void) {
-    notice = 6;
-    notice_until = GetTickCount() + 2300;
+static BOOL persist_display(int choice) {
     WCHAR file[MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, file, MAX_PATH);
     if (!n || n >= MAX_PATH - 24)
-        return;
+        return FALSE;
     WCHAR *name = wcsrchr(file, L'\\');
     if (!name)
-        return;
+        return FALSE;
     *++name = 0;
     WCHAR temp[MAX_PATH];
     if (!GetTempFileNameW(file, L"acd", 0, temp))
-        return;
+        return FALSE;
     wcscpy(name, L"ac-display.txt");
     HANDLE h =
         CreateFileW(temp, GENERIC_WRITE, 0, NULL, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     DWORD written = 0;
-    char value = '0' + selection;
+    char value = '0' + choice;
     BOOL ok = FALSE;
     if (h != INVALID_HANDLE_VALUE) {
         ok = WriteFile(h, &value, 1, &written, NULL) && written == 1 && FlushFileBuffers(h);
         CloseHandle(h);
     }
     if (ok && MoveFileExW(temp, file, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        saved = selection;
-        notice = 5;
-    } else {
-        DeleteFileW(temp);
+        return TRUE;
+    }
+    DeleteFileW(temp);
+    return FALSE;
+}
+
+// Window messages may re-enter the game. Do not hold the input lock or
+// block the render thread while Wine and the compositor negotiate geometry.
+static BOOL applying;
+static HWND target;
+static int requested;
+
+static BOOL position(HWND window, LONG style, RECT bounds) {
+    SetLastError(0);
+    if (!SetWindowLongW(window, GWL_STYLE, style) && GetLastError())
+        return FALSE;
+    return SetWindowPos(window, NULL, bounds.left, bounds.top, bounds.right - bounds.left,
+                        bounds.bottom - bounds.top,
+                        SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
+static DWORD WINAPI apply_display(void *unused) {
+    (void)unused;
+    const int widths[] = {0, 1024, 1280, 1920};
+    HWND w = target;
+    int choice = requested;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    LONG old = GetWindowLongW(w, GWL_STYLE);
+    MONITORINFO monitor = {.cbSize = sizeof monitor};
+    RECT before, client;
+    BOOL ok = FALSE;
+    if (pid != GetCurrentProcessId() || !IsWindowVisible(w) || IsIconic(w) ||
+        !GetWindowRect(w, &before) ||
+        !GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &monitor))
+        goto done;
+    RECT bounds = monitor.rcMonitor;
+    int expectedWidth = bounds.right - bounds.left;
+    int expectedHeight = bounds.bottom - bounds.top;
+    LONG style = old & ~(WS_OVERLAPPEDWINDOW | WS_POPUP | WS_MAXIMIZE);
+    if (choice) {
+        style |= WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+        RECT area = monitor.rcWork;
+        int maxW = area.right - area.left, maxH = area.bottom - area.top;
+        int width = min(widths[choice], maxW);
+        width = min(width, maxH * 16 / 9);
+        expectedWidth = width;
+        expectedHeight = width * 9 / 16;
+        bounds = (RECT){0, 0, expectedWidth, expectedHeight};
+        if (!AdjustWindowRectEx(&bounds, style, FALSE, GetWindowLongW(w, GWL_EXSTYLE)))
+            goto done;
+        int outerW = bounds.right - bounds.left, outerH = bounds.bottom - bounds.top;
+        int x = area.left + max(0, (maxW - outerW) / 2), y = area.top + max(0, (maxH - outerH) / 2);
+        bounds = (RECT){x, y, x + outerW, y + outerH};
+    } else
+        style |= WS_POPUP;
+    if (position(w, style, bounds)) {
+        // XWayland can round a fullscreen dimension by a pixel. Wait for
+        // the new client area before committing the next launch preference.
+        for (int attempt = 0; attempt < 10; attempt++) {
+            Sleep(60);
+            if (IsWindowVisible(w) && !IsIconic(w) && GetClientRect(w, &client) &&
+                abs(client.right - expectedWidth) <= 2 && abs(client.bottom - expectedHeight) <= 2 &&
+                MonitorFromWindow(w, MONITOR_DEFAULTTONULL) != NULL) {
+                ok = persist_display(choice);
+                break;
+            }
+        }
+    }
+    if (!ok && IsWindow(w))
+        position(w, old, before);
+done:
+    AcquireSRWLockExclusive(&lock);
+    if (ok)
+        saved = choice;
+    notice = ok ? 5 : 6;
+    notice_until = GetTickCount() + 2300;
+    applying = FALSE;
+    ReleaseSRWLockExclusive(&lock);
+    return 0;
+}
+
+static void save_display(void) {
+    if (applying || !focused())
+        return;
+    requested = selection;
+    target = GetForegroundWindow();
+    applying = TRUE;
+    HANDLE worker = CreateThread(NULL, 0, apply_display, NULL, 0, NULL);
+    if (worker)
+        CloseHandle(worker);
+    else {
+        applying = FALSE;
         notice = 6;
+        notice_until = GetTickCount() + 2300;
     }
 }
 

@@ -180,9 +180,9 @@ def menu():
             parts.append(circle(end-x,y+31,5,"#dddddd","none"))
         parts.append(rect(665-x,y+4,390,54,27,"#ffffff22","#b2b2b2",4))
         label(860-x,y+42,name,29,"middle")
-    label(10,548,"Changes take effect the next time you start the game.",27)
-    label(10,620,"Saved. Restart the game to apply your selection.",27)
-    label(10,692,"Could not save the display setting.",27)
+    label(10,548,"Apply a display mode to use it immediately.",27)
+    label(10,620,"Display mode applied and saved.",27)
+    label(10,692,"Could not apply the display setting.",27)
     label(10,764,"Saved",25)
     parts.append('</g>')
     for style in range(3):
@@ -191,7 +191,7 @@ def menu():
             kb=style==0
             keys = [("F6" if active and kb else "↑↓", "Select"),
                     (("Q E","LB RB","L1 R1")[style],"Page"),
-                    ("F7" if kb and active else "A", "Save" if active else "Confirm"),
+                    ("F7" if kb and active else "A", "Apply" if active else "Confirm"),
                     (("F8" if active else "X") if kb else "B", "Back")]
             if not active:
                 keys.insert(2,("F2" if kb else "Y","Reset"))

@@ -84,5 +84,7 @@ AC_DIRECT with the current preset index. The graphics proxy recognizes the
 English Config texture, adds sprites in unused space, then identifies the
 current page by its rotating caption. ACConfig handles controller navigation
 only while those draws are recent. Check shoulder navigation in both
-directions, View and F5, save and cancel, and the window size after restarting.
+directions, View and F5, apply and back, then verify the live client size
+and the saved preset after restarting. The input proxy runs window changes on
+a worker thread to keep synchronous window messages outside the input lock.
 Keep LAUNCH_SHA256 in sync with ac-launch.py.

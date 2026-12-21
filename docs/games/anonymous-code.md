@@ -139,7 +139,7 @@ rectangles) for Tips. The new shortcuts use View first, then a second button.
 | Menu for 1.5 seconds | Request exit | Escape |
 
 The game controls when each action is available. No quick-save macro is
-assigned. On Proton, changing display modes during play can hang the game.
+assigned. On Proton, the native F11 toggle can hang the game.
 Prefer the launcher or Config display setting, especially with unsaved progress.
 Steam screenshots require the overlay. The original Help diagram and its
 legal screen remain available. Full revert removes all recorded fixes for
@@ -158,9 +158,15 @@ Steam starts the game directly. In English Config, Display is the fourth
 tab (monitor icon). Press L1/LB once from Text, or R1/RB once from Voice.
 The shoulder buttons cycle through all four tabs. View also opens Display
 directly. Use the D-pad to highlight fullscreen or a window at 1024×576,
-1280×720 or 1920×1080. A saves the highlighted setting. B returns to the
-underlying tab. On keyboard, use F5 to open, F6 to cycle, F7 to save and F8
-to return. **Restart the game to apply.** This avoids switching modes during play.
+1280×720 or 1920×1080. **A applies the highlighted setting immediately**
+and saves it for future launches. B returns to the underlying tab. On keyboard,
+use F5 to open, F6 to cycle, F7 to apply and F8 to return.
+
+Live fullscreen uses a borderless window on the current monitor. The patch
+resizes the game window without switching the desktop resolution. Oversized
+window presets scale down to fit the work area, so 1920×1080 and 1280×720
+can look identical on a Deck. If resizing or saving fails, the patch tries
+to restore the previous window and keeps the previous preference.
 
 The wrapper reads the launcher's saved display setting on first use and
 defaults to fullscreen if unavailable. Saving writes `ac-display.txt` beside
