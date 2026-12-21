@@ -156,7 +156,10 @@ This option includes controller Help and needs Python 3 in Steam's environment.
 
 Steam starts the game directly. In English Config, Display is the fourth
 tab (monitor icon). Press L1/LB once from Text, or R1/RB once from Voice.
-The shoulder buttons cycle through all four tabs. View also opens Display
+The shoulder buttons cycle through all four tabs. Direct launch shortens
+the two Config page waits from 16 frames each to one frame each on the
+supported build. This changes the loaded menu script only while the game
+is running. View also opens Display
 directly. Use the D-pad to highlight fullscreen or a window at 1024×576,
 1280×720 or 1920×1080. **A applies the highlighted setting immediately**
 and saves it for future launches. B returns to the underlying tab. On keyboard,

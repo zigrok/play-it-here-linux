@@ -24,8 +24,8 @@ static enum TabAction tab_step(Tabs *t, unsigned now, int page, int display, int
             return TAB_IDLE;
         }
         if (age >= 500) {
-            // A native input during a transition can be ignored. Retry once
-            // via the game's keyboard page binding, never after a page change.
+            // Retry a missed page binding once through native input.
+            // A confirmed page change always cancels the retry.
             if (t->retry) {
                 *t = (Tabs){0};
                 return TAB_IDLE;
@@ -50,7 +50,9 @@ static enum TabAction tab_step(Tabs *t, unsigned now, int page, int display, int
         t->sent = now;
         t->retry = 0;
     }
-    if (t->retry)
+    // The game can ignore shoulders from secondary XInput slots.
+    // Its Q/E bindings work independently of the active controller slot.
+    if (!t->retry)
         return t->direction > 0 ? TAB_E : TAB_Q;
     return t->direction > 0 ? TAB_RIGHT : TAB_LEFT;
 }

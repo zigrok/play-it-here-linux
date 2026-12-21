@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <xinput.h>
 #include "ac-tabs.h"
+#include "ac-config-timing.h"
 
 typedef DWORD(WINAPI *GetState)(DWORD, XINPUT_STATE *);
 typedef DWORD(WINAPI *SetState)(DWORD, XINPUT_VIBRATION *);
@@ -200,6 +201,8 @@ int WINAPI ACConfig(int page) {
         }
         saved = *v - '0';
     }
+    if (!config_tick || now - config_tick > 350)
+        quick_tabs();
     if (now - config_tick > 350 || page != native_page) {
         selection = -1;
         notice = 0;

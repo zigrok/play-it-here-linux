@@ -126,3 +126,15 @@ class ControllerPromptTests(unittest.TestCase):
         self.ctx.tx.revert()
         for action in (graphics, inputs):
             self.assertEqual((self.root / action.relative_path).read_bytes(), b"previous footer")
+
+    def test_config_timing_upgrades_queued_input_and_preserves_other_mods(self):
+        _, inputs, _, _ = self.profile.actions("direct-launch")
+        target = self.root / inputs.relative_path
+        target.write_bytes(b"previous queue build")
+        with patch.object(ac, "QUEUE_INPUT_SHA256", sha256_file(str(target))):
+            self.assertEqual(inputs.check(self.ctx).status, "ready")
+            inputs.apply(self.ctx)
+            self.assertEqual(inputs.check(self.ctx).status, "applied")
+            self.ctx.tx.revert()
+            self.assertEqual(target.read_bytes(), b"previous queue build")
+        self.assertEqual(inputs.check(self.ctx).status, "blocked")

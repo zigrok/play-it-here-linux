@@ -21,8 +21,8 @@ int main(void) {
             int expected = (current + direction + 3) % 4 + 1;
             transitions++;
             display = a == TAB_SHOW;
-            if (a == TAB_LEFT || a == TAB_RIGHT) {
-                target = a == TAB_RIGHT ? page % 3 + 1 : (page + 1) % 3 + 1;
+            if (a == TAB_Q || a == TAB_E) {
+                target = a == TAB_E ? page % 3 + 1 : (page + 1) % 3 + 1;
                 CHECK(target == expected);
                 due = now + 400;
             } else {
@@ -33,13 +33,20 @@ int main(void) {
         CHECK(transitions == 4 && page == 1 && !display);
     }
     Tabs t = {0};
-    CHECK(tab_step(&t, 0, 1, 0, 1) == TAB_RIGHT);
+    CHECK(tab_step(&t, 0, 1, 0, 1) == TAB_E);
     for (unsigned i = 100; i <= 400; i += 100)
         CHECK(tab_step(&t, i, 1, 0, 0) == TAB_IDLE);
-    CHECK(tab_step(&t, 500, 1, 0, 0) == TAB_E);
+    CHECK(tab_step(&t, 500, 1, 0, 0) == TAB_RIGHT);
     CHECK(tab_step(&t, 510, 2, 0, 0) == TAB_IDLE);
-    CHECK(tab_step(&t, 520, 2, 1, -1) == TAB_RIGHT);
+    CHECK(tab_step(&t, 520, 2, 1, -1) == TAB_E);
     CHECK(tab_step(&t, 900, 2, 0, 0) == TAB_IDLE);
-    CHECK(tab_step(&t, 910, 2, 1, 1) == TAB_LEFT);
+    CHECK(tab_step(&t, 910, 2, 1, 1) == TAB_Q);
+    // A quick acknowledgement must not trigger a late retry.
+    t = (Tabs){0};
+    CHECK(tab_step(&t, 0, 1, 0, 1) == TAB_E);
+    CHECK(tab_step(&t, 32, 2, 0, 0) == TAB_IDLE);
+    for (unsigned now = 48; now < 600; now += 16)
+        CHECK(tab_step(&t, now, 2, 0, 0) == TAB_IDLE);
+    CHECK(tab_step(&t, 610, 2, 0, -1) == TAB_Q);
     return 0;
 }

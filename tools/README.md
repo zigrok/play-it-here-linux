@@ -90,7 +90,8 @@ a worker thread to keep synchronous window messages outside the input lock.
 Keep LAUNCH_SHA256 in sync with ac-launch.py.
 
 The Config shoulder queue in `ac-tabs.h` uses the caption to acknowledge
-native page changes. A missed press gets one Q/E retry after 500 ms. Run
+native page changes. Send Q/E first so secondary XInput slots do not
+wait for a keyboard retry. Retry once with native input after 500 ms. Run
 the standalone navigation test from the repository root with a C11 compiler.
 
 ```sh
@@ -99,3 +100,10 @@ cc -std=c11 -Wall -Wextra -Werror tests/ac-tabs.c -o /tmp/ac-tabs && /tmp/ac-tab
 
 In game, start on Text and tap R1 three times quickly to reach Display.
 Apply a window size and cycle back through Voice, Sound and Text with L1.
+
+On entering Config, ac-config-timing.h locates the two loaded functions
+from config.nut that assign the outgoing and incoming page countdowns.
+It checks the VM layout, source, names, literal tables and both instruction
+sequences before shortening either wait. Both counts are in script frames.
+An unrecognized layout retains the original timing. Test first entry,
+reopening Config, Q/E and rapid shoulder presses, including reversals.
