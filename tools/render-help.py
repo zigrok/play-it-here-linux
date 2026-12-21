@@ -171,19 +171,39 @@ def menu():
         parts.append(text(x+2,y+3,value,size,"#111111",anchor))
         parts.append(text(x,y,value,size,shade,anchor))
     label(250,64,"Display",42)
-    for i, name in enumerate(("Fullscreen", "1024 × 576", "1280 × 720", "1920 × 1080")):
-        x=40*i
-        y=110+96*i
-        label(480-x,y+43,"Screen Mode" if not i else "Window Size",30,"end")
-        parts.append(rect(500-x,y+30,144,2,1,"#cccccc"))
-        for end in (500,644):
-            parts.append(circle(end-x,y+31,5,"#dddddd","none"))
-        parts.append(rect(665-x,y+4,390,54,27,"#ffffff22","#b2b2b2",4))
-        label(860-x,y+42,name,29,"middle")
-    label(10,548,"Apply a display mode to use it immediately.",27)
-    label(10,620,"Display mode applied and saved.",27)
-    label(10,692,"Could not apply the display setting.",27)
-    label(10,764,"Saved",25)
+    # The left labels stay fixed. Render the right side once per possible
+    # value so the tab fade applies equally to text, arrows and controls.
+    for y, title, enabled in ((100, "Screen Mode", True), (168, "Window Size", True),
+                               (236, "Window Size", False)):
+        shade = "#e6e6e6" if enabled else "#969696"
+        label(261, y+44, title, 31, "end", shade)
+        parts.append(rect(279, y+33, 132, 2, 1, shade))
+        for end in (279, 411):
+            parts.append(circle(end, y+34, 5, shade, "none"))
+
+    def choice(x, y, width, title, selected, enabled=True):
+        fill = "#ffffff24" if selected else "#ffffff31" if enabled else "#ffffff12"
+        parts.append(rect(x+2, y+8, width-4, 52, 26, fill,
+                          "#ebebeb" if selected else "none", 4))
+        if selected:
+            parts.append(f'<path d="M{x+18} {y+30}h9v-8l13 12-13 12v-8h-9z" fill="#eeeeee"/>')
+        label(x+width/2+(10 if selected else 0), y+43, title, 27, "middle",
+              "#ffffff" if selected else "#c9c9c9" if enabled else "#989898")
+
+    for mode in range(2):
+        for i, title in enumerate(("Fullscreen", "Windowed")):
+            choice(440+i*306, 100+mode*68, 290, title, i==mode)
+    for size in range(4):
+        for i, title in enumerate(("1024 × 576", "1280 × 720", "1920 × 1080")):
+            choice(i*262, 304+size*68, 248, title, size==i+1, size!=0)
+
+    for i, hint in enumerate(("Choose Windowed to change the window size.",
+                              "Changes apply immediately when you confirm.",
+                              "Display settings applied and saved.",
+                              "Could not apply the display settings.")):
+        label(10, 615+i*48, hint, 26)
+    label(462, 279, "Saved", 25)
+    label(625, 279, "Pending", 25, shade="#ffcd95")
     parts.append('</g>')
     for style in range(3):
         for active in range(2):
@@ -193,11 +213,15 @@ def menu():
                     (("Q E","LB RB","L1 R1")[style],"Page"),
                     ("F7" if kb and active else "A", "Apply" if active else "Confirm"),
                     (("F8" if active else "X") if kb else "B", "Back")]
+            if active and not kb:
+                keys.insert(1, ("←→", "Adjust"))
             if not active:
                 keys.insert(2,("F2" if kb else "Y","Reset"))
                 if kb:
                     keys.append(("F5","Display"))
             positions={4:[75,335,630,855],5:[10,210,455,660,902],6:[5,169,333,490,694,851]}
+            if active and not kb:
+                positions[5] = [10, 211, 420, 690, 901]
             for x,(key,desc) in zip(positions[len(keys)],keys):
                 w=max(36,15*len(key)+12)
                 if key in ("A","B","Y") and not kb:

@@ -115,3 +115,8 @@ shortcuts. The footer shader ignores vertex tint, so the graphics proxy
 scales the Display sprites' alpha in unused atlas space for 150 ms. Check
 both directions for a flash of the underlying page, then press B to verify
 the page that opened Display is restored.
+
+The Display page has separate mode and size controls. Check that Window Size
+dims in fullscreen, left/right changes the focused setting, and returning to
+Windowed recalls the chosen size. Run the row navigation test with
+`cc -std=c11 -Wall -Wextra -Werror tests/ac-display.c -o /tmp/ac-display && /tmp/ac-display`.

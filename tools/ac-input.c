@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <xinput.h>
 #include "ac-tabs.h"
+#include "ac-display.h"
 #include "ac-config-timing.h"
 
 typedef DWORD(WINAPI *GetState)(DWORD, XINPUT_STATE *);
@@ -50,8 +51,10 @@ static BOOL focused(void) {
 // navigation outside that menu. The launcher also reads the saved mode on boot.
 static DWORD config_tick, notice_until;
 static int selection = -1, saved = -1, notice;
-static WORD old_keys;
+enum { CYCLE_PRESET = 1u << 16 };
+static unsigned old_keys;
 static int native_page, display_origin;
+static DisplayFocus focus = {0, 2};
 
 static BOOL persist_display(int choice) {
     WCHAR file[MAX_PATH];
@@ -175,20 +178,33 @@ static void save_display(void) {
     }
 }
 
-static void display_action(WORD pressed) {
+static void display_action(unsigned pressed) {
     if (selection < 0) {
         if (pressed & XINPUT_GAMEPAD_BACK) {
             selection = saved;
+            focus.size_row = 0;
+            if (saved)
+                focus.window_size = saved;
             notice = 0;
         }
     } else if (pressed & XINPUT_GAMEPAD_B)
         selection = -1;
     else if (pressed & XINPUT_GAMEPAD_A)
         save_display();
-    else if (pressed & (XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_DPAD_DOWN))
+    else if (pressed & CYCLE_PRESET) {
+        // F6 still cycles all four presets with one keyboard shortcut.
         selection = (selection + 1) % 4;
-    else if (pressed & (XINPUT_GAMEPAD_DPAD_LEFT | XINPUT_GAMEPAD_DPAD_UP))
-        selection = (selection + 3) % 4;
+        focus.size_row = selection != 0;
+        if (selection)
+            focus.window_size = selection;
+        notice = 0;
+    } else if (pressed) {
+        int vertical = pressed & (XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN);
+        int horizontal = !!(pressed & XINPUT_GAMEPAD_DPAD_RIGHT) -
+                         !!(pressed & XINPUT_GAMEPAD_DPAD_LEFT);
+        selection = adjust_display(&focus, selection, vertical, horizontal);
+        notice = 0;
+    }
 }
 
 int WINAPI ACConfig(int page) {
@@ -211,12 +227,12 @@ int WINAPI ACConfig(int page) {
     }
     config_tick = now;
     native_page = page;
-    WORD keys = 0;
+    unsigned keys = 0;
     if (focused()) {
         if (GetAsyncKeyState(VK_F5) & 0x8000)
             keys |= XINPUT_GAMEPAD_BACK;
         if (GetAsyncKeyState(VK_F6) & 0x8000)
-            keys |= XINPUT_GAMEPAD_DPAD_RIGHT;
+            keys |= CYCLE_PRESET;
         if (GetAsyncKeyState(VK_F7) & 0x8000)
             keys |= XINPUT_GAMEPAD_A;
         if (GetAsyncKeyState(VK_F8) & 0x8000)
@@ -227,7 +243,8 @@ int WINAPI ACConfig(int page) {
         display_origin = 0;
     old_keys = keys;
     int message = (notice && (LONG)(notice_until - now) > 0) ? notice - 4 : 0;
-    int row = selection < 0 ? 0 : 1 + selection + 4 * saved + 16 * message;
+    int row = selection < 0 ? 0 : 1 + selection + 4 * focus.size_row +
+                  8 * (selection != saved) + 16 * message;
     ReleaseSRWLockExclusive(&lock);
     return row;
 }

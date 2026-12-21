@@ -398,18 +398,25 @@ static void display_page(ID3D11DeviceContext4 *ctx) {
     sprite(ctx, x - 65, y - 65, state ? 135 : 0, MASK_Y, 130, 130, white);
     sprite(ctx, x - 50, y - 50, state ? 100 : 0, SHEET_Y, 100, 100, white);
     if (state) {
-        int index = state - 1, selected = index % 4, saved = index / 4 % 4, message = index / 16;
+        int index = state - 1, size = index % 4, row = (index >> 2) & 1;
+        BOOL pending = index & 8;
+        int message = index / 16;
+        int hint = message ? message + 1 : !!size;
         int xoff = 0, bar_x = 1, bar_y = 1754;
         if (fade_pixels && fade_buffer && opacity < 1.f) {
             fade_upload(ctx, (int)(opacity * 255 + .5f));
             xoff = bar_x = FADE_X;
             bar_y = BAR_Y;
         }
-        sprite(ctx, 810, 132, xoff + 244, SHEET_Y, 480, 92, white);
-        sprite(ctx, 595 - 40 * selected, 254 + 96 * selected, bar_x, bar_y, 1600, 68, white);
-        sprite(ctx, 465, 246, xoff, SHEET_Y + 100, 1080, 408, white);
-        sprite(ctx, 1550 - 40 * saved, 249 + 96 * saved, xoff, SHEET_Y + 710, 160, 70, white);
-        sprite(ctx, 530, 680, xoff, SHEET_Y + 496 + 72 * message, 1040, 70, white);
+        sprite(ctx, 803, 163, xoff + 244, SHEET_Y, 480, 92, white);
+        sprite(ctx, 588 - 77 * row, 303 + 105 * row, bar_x, bar_y, 1600, 68, white);
+        // Labels and the two groups of segmented options follow the native arc.
+        sprite(ctx, 702, 303, xoff, SHEET_Y + 100, 430, 68, white);
+        sprite(ctx, 625, 408, xoff, SHEET_Y + (size ? 168 : 236), 430, 68, white);
+        sprite(ctx, 1132, 303, xoff + 440, SHEET_Y + 100 + 68 * !!size, 604, 68, white);
+        sprite(ctx, 1055, 408, xoff, SHEET_Y + 304 + 68 * size, 780, 68, white);
+        sprite(ctx, 620, 518, xoff, SHEET_Y + 582 + 48 * hint, 800, 48, white);
+        sprite(ctx, 1580, 505, xoff + (pending ? 615 : 452), SHEET_Y + 236, 156, 68, white);
     }
     sprite(ctx, 822, 1030, 0, SHEET_Y + 792 + (style * 2 + !!state) * 44, 1070, 44, white);
 }

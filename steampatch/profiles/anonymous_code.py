@@ -85,13 +85,15 @@ class _GameProton(SetCompatTool):
         return super().check(ctx)
 
 
-INPUT_SHA256 = "d6083d6af6d068a20482c7b51415bc886d99d7033ce54848618224d5ee5d6297"
+INPUT_SHA256 = "83830d542eeec8ddbe16e459de0d75a7c1f294212ef6f26f2b9aa705e6f2fffc"
+FADE_INPUT_SHA256 = "d6083d6af6d068a20482c7b51415bc886d99d7033ce54848618224d5ee5d6297"
 FAST_INPUT_SHA256 = "a90aab7ebc3eb611ae708f353312511eac0ed805dc8a91cec59691cc810130f5"
 QUEUE_INPUT_SHA256 = "8929ba34bbf8b0687a394a00099e060d330a037a75f22e4997a859ec748a7e27"
 LIVE_INPUT_SHA256 = "10d40a0bd9a70c72b2b8d265678920b6530621c7d1dd9911c93180e0919c0d69"
 TAB_INPUT_SHA256 = "fb2826989c68ed9b85c78b424a2a6af66f7270796b19a7e861de7b286a5ef508"
 FOOTER_INPUT_SHA256 = "239d51b132a203416be90864f48ee211b3647e8fefed2fa42a24178e76bd032f"
-PROMPTS_SHA256 = "348d89708d4d173709e96a10e69151f9b09cdb921bb14d44c95a0b96ba3a8eb7"
+PROMPTS_SHA256 = "3d8a2d54a398d5a0980a25620d34e7440a6e7ea9b342ee840d15c73f3556d9d4"
+FADE_PROMPTS_SHA256 = "348d89708d4d173709e96a10e69151f9b09cdb921bb14d44c95a0b96ba3a8eb7"
 FAST_PROMPTS_SHA256 = "48da00134b5fa5a7ae908fb0634a7e25c6d41a0518f0d2ce4dc994b6c2b07d74"
 TAB_PROMPTS_SHA256 = "983b7099d087e9094491122b030ebf1193356bf52b5d4aaabe6000c7a87ff409"
 FOOTER_PROMPTS_SHA256 = "6e8597ffe9ef202a3fdde1f6e9718be5eb0a90a6555cdb1521188e015e08dade"
@@ -127,7 +129,7 @@ class _ControllerPrompts(InstallFile):
             return CheckResult("blocked", "Refusing to replace a linked D3D11 override")
         if target.is_file() and sha256_file(str(target)) in (
             LEGACY_PROMPTS_SHA256, SMOOTH_SHA256, HELP_SHA256, FOOTER_PROMPTS_SHA256, TAB_PROMPTS_SHA256,
-            FAST_PROMPTS_SHA256,
+            FAST_PROMPTS_SHA256, FADE_PROMPTS_SHA256,
         ):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid controller prompt update")
@@ -159,7 +161,7 @@ class _ControllerInput(InstallFile):
         target = root / self.relative_path
         if target.is_file() and sha256_file(str(target)) in (
             OLD_INPUT_SHA256, FOOTER_INPUT_SHA256, TAB_INPUT_SHA256, LIVE_INPUT_SHA256, QUEUE_INPUT_SHA256,
-            FAST_INPUT_SHA256,
+            FAST_INPUT_SHA256, FADE_INPUT_SHA256,
         ):
             if not Path(self.source_path).is_file() or sha256_file(self.source_path) != self.sha256:
                 return CheckResult("blocked", "Missing or invalid XInput update")

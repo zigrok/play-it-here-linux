@@ -160,11 +160,15 @@ The shoulder buttons cycle through all four tabs. Display fades in and
 out and uses the game's tab sound when cycling. Direct launch shortens
 the two Config page waits from 16 frames each to one frame each on the
 supported build. This changes the loaded menu script only while the game
-is running. View also opens Display
-directly. Use the D-pad to highlight fullscreen or a window at 1024×576,
-1280×720 or 1920×1080. **A applies the highlighted setting immediately**
-and saves it for future launches. B returns to the underlying tab. On keyboard,
-use F5 to open, F6 to cycle, F7 to apply and F8 to return.
+is running. View also opens Display directly.
+
+Use D-pad left/right on **Screen Mode** to choose Fullscreen or Windowed.
+Windowed enables **Window Size**. Press down to select that row, then
+left/right to choose 1024×576, 1280×720 or 1920×1080. The first switch
+from fullscreen defaults to 1280×720 unless a window size was selected
+earlier in the session. Press **A** to apply and save immediately or
+**B** to go back without applying pending changes. On keyboard, F5 opens
+Display, F6 cycles the four presets, F7 applies and F8 returns.
 
 Live fullscreen uses a borderless window on the current monitor. The patch
 resizes the game window without switching the desktop resolution. Oversized
